@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -119,6 +120,12 @@ private class CharacterSearchState(
     var images by mutableStateOf<List<CharacterImage>>(emptyList())
     var viewerImage by mutableStateOf<CharacterImage?>(null)
 
+    /** Anti-spoiler: only the main portrait is shown until the user reveals the others. */
+    var revealedImages by mutableStateOf<Set<String>>(emptySet())
+    var revealAll by mutableStateOf(false)
+
+    fun isHidden(image: CharacterImage): Boolean = !image.primary && !revealAll && image.url !in revealedImages
+
     var error by mutableStateOf<String?>(null)
 
     private var job: Job? = null
@@ -187,6 +194,8 @@ private class CharacterSearchState(
     fun selectCharacter(selected: WorkCharacter) {
         character = selected
         images = emptyList()
+        revealedImages = emptySet()
+        revealAll = false
         job?.cancel()
         job = scope.launch {
             loadingImages = true
@@ -411,23 +420,54 @@ private fun CharacterImages(state: CharacterSearchState, character: WorkCharacte
         when {
             state.loadingImages -> Loading("Buscando imagens…")
             state.images.isEmpty() -> Message("Nenhuma imagem cadastrada para este personagem.")
-            else -> LazyVerticalGrid(
-                columns = GridCells.Adaptive(110.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(state.images, key = { it.url }) { image ->
-                    AsyncImage(
-                        model = image.url,
-                        contentDescription = character.name,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
+            else -> {
+                val hiddenCount = state.images.count(state::isHidden)
+                if (hiddenCount > 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "$hiddenCount imagens ocultas: podem ter spoiler. Toque para revelar.",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { state.revealAll = true }) { Text("Mostrar todas") }
+                    }
+                }
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(110.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(state.images, key = { it.url }) { image ->
+                        val tileModifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(0.7f)
                             .clip(RoundedCornerShape(6.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { state.viewerImage = image },
-                    )
+                        if (state.isHidden(image)) {
+                            // The image is not even loaded until revealed, so nothing can leak through.
+                            Column(
+                                modifier = tileModifier.clickable {
+                                    state.revealedImages = state.revealedImages + image.url
+                                },
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(Icons.Outlined.VisibilityOff, contentDescription = null)
+                                Spacer(Modifier.height(4.dp))
+                                Text("Pode ter spoiler", style = MaterialTheme.typography.labelSmall)
+                            }
+                        } else {
+                            AsyncImage(
+                                model = image.url,
+                                contentDescription = character.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = tileModifier.clickable { state.viewerImage = image },
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -30,7 +30,12 @@ data class WorkCharacter(
         get() = (listOf(name) + listOfNotNull(nativeName) + alternativeNames).filter { it.isNotBlank() }
 }
 
+/**
+ * [primary] is the character's main portrait, usually its look when it first appears.
+ * Other images may show later arcs, so the UI hides them until the user reveals them.
+ */
 data class CharacterImage(
     val url: String,
     val source: String,
+    val primary: Boolean = false,
 )

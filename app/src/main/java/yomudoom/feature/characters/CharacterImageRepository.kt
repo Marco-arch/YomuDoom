@@ -128,7 +128,10 @@ class CharacterImageRepository(
     /** Images of [character] only, taken from its own AniList and MyAnimeList entries. */
     suspend fun imagesOf(character: WorkCharacter): List<CharacterImage> = withContext(Dispatchers.IO) {
         val images = mutableListOf<CharacterImage>()
-        character.imageUrl?.takeUnless(::isPlaceholder)?.let { images += CharacterImage(it, "AniList") }
+        character.imageUrl?.takeUnless(::isPlaceholder)?.let {
+            val source = if (character.anilistId != null) "AniList" else "MyAnimeList"
+            images += CharacterImage(it, source, primary = true)
+        }
         character.malId?.let { images += fetchJikanPictures(it) }
         images.distinctBy { it.url }
     }
