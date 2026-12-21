@@ -74,6 +74,7 @@ fun ReaderAppBars(
     autoScrollAvailable: Boolean,
     autoScrollRunning: Boolean,
     onClickAutoScroll: () -> Unit,
+    onClickCharacterSearch: () -> Unit,
     onClickSettings: () -> Unit,
 ) {
     val backgroundColor = MaterialTheme.colorScheme
@@ -170,6 +171,7 @@ fun ReaderAppBars(
                     autoScrollAvailable = autoScrollAvailable,
                     autoScrollRunning = autoScrollRunning,
                     onClickAutoScroll = onClickAutoScroll,
+                    onClickCharacterSearch = onClickCharacterSearch,
                     onClickSettings = onClickSettings,
                 )
             }
