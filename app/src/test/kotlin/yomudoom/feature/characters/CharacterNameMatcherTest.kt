@@ -29,6 +29,9 @@ class CharacterNameMatcherTest {
     fun `MAL and AniList name orders are the same name`() {
         assertTrue(CharacterNameMatcher.sameName("Luffy, Monkey D.", "Monkey D. Luffy"))
         assertTrue(!CharacterNameMatcher.sameName("Garp, Monkey D.", "Monkey D. Luffy"))
+        assertTrue(CharacterNameMatcher.isSameCharacterName("Luffy Monkey", "Monkey D., Luffy"))
+        assertTrue(!CharacterNameMatcher.isSameCharacterName("Garp Monkey", "Monkey D., Luffy"))
+        assertTrue(!CharacterNameMatcher.isSameCharacterName("Nami", "Nami Swan"))
     }
 
     @Test

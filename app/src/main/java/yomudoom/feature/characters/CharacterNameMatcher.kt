@@ -31,6 +31,19 @@ object CharacterNameMatcher {
         return ta.isNotEmpty() && ta.sorted() == tb.sorted()
     }
 
+    /**
+     * Used to join the AniList and MyAnimeList entries of a character of the same work.
+     * Same words, or one name contains every word (at least two) of the other:
+     * AniList "Luffy Monkey" and MAL "Monkey D., Luffy" are the same character.
+     */
+    fun isSameCharacterName(a: String, b: String): Boolean {
+        if (sameName(a, b)) return true
+        val ta = tokens(a).toSet()
+        val tb = tokens(b).toSet()
+        val (small, big) = if (ta.size <= tb.size) ta to tb else tb to ta
+        return small.size >= 2 && big.containsAll(small)
+    }
+
     /** 0 means no match. Higher is better. */
     fun score(query: String, name: String): Int {
         val q = normalize(query).replace(separators, " ").trim()

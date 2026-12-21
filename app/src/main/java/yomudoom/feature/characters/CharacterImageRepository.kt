@@ -106,12 +106,15 @@ class CharacterImageRepository(
         val merged = anilist.toMutableList()
         for (malChar in mal) {
             val index = merged.indexOfFirst { aniChar ->
-                aniChar.malId == null && aniChar.allNames.any { CharacterNameMatcher.sameName(it, malChar.name) }
+                aniChar.malId == null &&
+                    aniChar.allNames.any { CharacterNameMatcher.isSameCharacterName(it, malChar.name) }
             }
             if (index >= 0) {
                 val aniChar = merged[index]
                 merged[index] = aniChar.copy(
                     malId = malChar.malId,
+                    // MAL spells some names differently ("Monkey D., Luffy" vs "Luffy Monkey").
+                    alternativeNames = (aniChar.alternativeNames + malChar.name).distinct(),
                     imageUrl = aniChar.imageUrl ?: malChar.imageUrl,
                 )
             } else {
@@ -272,7 +275,7 @@ class CharacterImageRepository(
         val root = jikan("characters/$malCharacterId/pictures") ?: return emptyList()
         return root.arr("data").orEmpty().mapNotNull { picture ->
             val obj = picture as? JsonObject ?: return@mapNotNull null
-            val url = jikanImage(obj, preferLarge = true) ?: obj.str("image_url") ?: obj.str("large_image_url")
+            val url = jikanImage(obj, preferLarge = true) ?: obj.str("large_image_url") ?: obj.str("image_url")
             url?.takeUnless(::isPlaceholder)?.let { CharacterImage(it, "MyAnimeList") }
         }
     }
