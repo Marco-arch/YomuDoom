@@ -230,7 +230,7 @@ private class CharacterSearchState(
         job?.cancel()
         job = scope.launch {
             loadingImages = true
-            images = runCatching { repository.imagesOf(selected) }.getOrDefault(emptyList())
+            images = runCatching { repository.imagesOf(selected, work) }.getOrDefault(emptyList())
             loadingImages = false
         }
     }
@@ -471,6 +471,37 @@ private fun CharacterTitle(character: WorkCharacter) {
 private fun CharacterImages(state: CharacterSearchState, character: WorkCharacter) {
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Box(modifier = Modifier.padding(vertical = 8.dp)) { CharacterTitle(character) }
+        character.description?.let { desc ->
+            var expanded by remember(character.anilistId, character.malId) { mutableStateOf(false) }
+            var hasOverflow by remember(character.anilistId, character.malId) { mutableStateOf(false) }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                    .clickable(enabled = hasOverflow || expanded) { expanded = !expanded }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = desc,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = if (expanded) Int.MAX_VALUE else 3,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { result ->
+                        if (!expanded) hasOverflow = result.hasVisualOverflow
+                    },
+                )
+                if (hasOverflow || expanded) {
+                    Text(
+                        text = if (expanded) "Ver menos" else "Ver mais",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+        }
         when {
             state.loadingImages -> Loading("Buscando imagens…")
             state.images.isEmpty() -> Message("Nenhuma imagem cadastrada para este personagem.")

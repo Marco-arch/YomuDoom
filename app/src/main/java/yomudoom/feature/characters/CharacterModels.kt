@@ -25,6 +25,7 @@ data class WorkCharacter(
     val alternativeNames: List<String>,
     val role: String?,
     val imageUrl: String?,
+    val description: String? = null,
 ) {
     val allNames: List<String>
         get() = (listOf(name) + listOfNotNull(nativeName) + alternativeNames).filter { it.isNotBlank() }

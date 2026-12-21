@@ -1,5 +1,19 @@
 # YomuDoom Changelog
 
+## 0.21.26
+
+### Português (Brasil)
+
+- Melhora o reconhecimento de personagens na busca do leitor:
+  - Passa a buscar imagens limpas na **Fandom Wiki** da obra (priorizando retratos de introdução/anime em vez de ilustrações estilizadas).
+  - Exibe a descrição curta do personagem (AniList) com blocos de spoiler (`~!...!~`) removidos automaticamente.
+
+### English
+
+- Improves character recognition in reader character search:
+  - Fetches clean character images from the work's **Fandom Wiki** (prioritizing introduction/anime portraits over stylized artwork).
+  - Shows a short character description (AniList) with `~!...!~` spoiler blocks automatically stripped.
+
 ## 0.21.25
 
 ### Português (Brasil)

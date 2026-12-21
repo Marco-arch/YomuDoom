@@ -1,6 +1,7 @@
 package yomudoom.feature.characters
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -64,5 +65,14 @@ class CharacterNameMatcherTest {
         assertEquals("Monkey D. Luffy", CharacterNameMatcher.search("Lúffy", cast).first().name)
         assertEquals("Monkey D. Luffy", CharacterNameMatcher.search("straw hat", cast).first().name)
         assertEquals("Roronoa Zoro", CharacterNameMatcher.search("ゾロ", cast).first().name)
+    }
+
+    @Test
+    fun `sanitizeDescription removes AniList spoilers and markup`() {
+        val raw = "<b>Waitress</b> at [Anteiku](https://example.com).<br>~!Major plot spoiler\nacross lines!~ __Ghoul__."
+        val cleaned = CharacterImageRepository.sanitizeDescription(raw)
+        assertEquals("Waitress at Anteiku.\n Ghoul.", cleaned)
+        assertNull(CharacterImageRepository.sanitizeDescription("~!Only spoiler!~"))
+        assertNull(CharacterImageRepository.sanitizeDescription("   "))
     }
 }

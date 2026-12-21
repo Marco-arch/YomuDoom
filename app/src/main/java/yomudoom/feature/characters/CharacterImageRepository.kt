@@ -28,6 +28,7 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.track.interactor.GetTracks
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -102,6 +103,7 @@ class CharacterImageRepository(
         work.confirmed || workScore(title, work) >= STRICT_TITLE_SCORE
 
     private val characterCache = ConcurrentHashMap<String, List<WorkCharacter>>()
+    private val fandomCache = ConcurrentHashMap<String, String>()
 
     /** The full character list of [work], from AniList and MyAnimeList, merged. */
     suspend fun charactersOf(
@@ -143,14 +145,29 @@ class CharacterImageRepository(
         merged
     }
 
-    /** Images of [character] only, taken from its own AniList and MyAnimeList entries. */
-    suspend fun imagesOf(character: WorkCharacter): List<CharacterImage> = withContext(Dispatchers.IO) {
-        val images = mutableListOf<CharacterImage>()
-        character.imageUrl?.takeUnless(::isPlaceholder)?.let {
-            val source = if (character.anilistId != null) "AniList" else "MyAnimeList"
-            images += CharacterImage(it, source, primary = true)
+    /** Images of [character] only, taken from Fandom Wiki, AniList, and MyAnimeList. */
+    suspend fun imagesOf(
+        character: WorkCharacter,
+        work: CharacterWork? = null,
+    ): List<CharacterImage> = withContext(Dispatchers.IO) {
+        val (fandomImages, malImages) = coroutineScope {
+            val f = async { work?.let { fetchFandomImages(it, character) }.orEmpty() }
+            val m = async { character.malId?.let { fetchJikanPictures(it) }.orEmpty() }
+            f.await() to m.await()
         }
-        character.malId?.let { images += fetchJikanPictures(it) }
+
+        val images = mutableListOf<CharacterImage>()
+        val aniListUrl = character.imageUrl?.takeUnless(::isPlaceholder)
+        val aniListSource = if (character.anilistId != null) "AniList" else "MyAnimeList"
+
+        if (fandomImages.isNotEmpty()) {
+            // Fandom's lead/introduction image is usually a clean anime or manga portrait rather than stylized art.
+            images += fandomImages
+            aniListUrl?.let { images += CharacterImage(it, aniListSource, primary = false) }
+        } else {
+            aniListUrl?.let { images += CharacterImage(it, aniListSource, primary = true) }
+        }
+        images += malImages
         images.distinctBy { it.url }
     }
 
@@ -213,7 +230,7 @@ class CharacterImageRepository(
                   pageInfo { hasNextPage }
                   edges {
                     role
-                    node { id name { full native alternative } image { large } }
+                    node { id name { full native alternative } image { large } description }
                   }
                 }
               }
@@ -244,6 +261,7 @@ class CharacterImageRepository(
                         .filter { it.isNotBlank() },
                     role = edgeObj.str("role"),
                     imageUrl = node.obj("image")?.str("large")?.takeUnless(::isPlaceholder),
+                    description = sanitizeDescription(node.str("description")),
                 )
             }
             val hasNext = connection.obj("pageInfo")?.bool("hasNextPage") == true
@@ -350,6 +368,172 @@ class CharacterImageRepository(
         return null
     }
 
+    // ---------------------------------------------------------- Fandom Wiki
+
+    private suspend fun fetchFandomImages(
+        work: CharacterWork,
+        character: WorkCharacter,
+    ): List<CharacterImage> {
+        val subdomain = resolveFandomSubdomain(work) ?: return emptyList()
+        val pageTitle = findFandomCharacterPage(subdomain, character) ?: return emptyList()
+
+        val pageQuery = fandomApi(
+            subdomain,
+            mapOf(
+                "action" to "query",
+                "titles" to pageTitle,
+                "prop" to "pageimages|images",
+                "piprop" to "original",
+                "imlimit" to "20",
+                "redirects" to "1",
+                "format" to "json",
+            ),
+        )?.obj("query")?.obj("pages")?.values?.firstOrNull() as? JsonObject ?: return emptyList()
+
+        val leadUrl = pageQuery.obj("original")?.str("source")?.takeUnless(::isPlaceholder)
+        val fileTitles = pageQuery.arr("images").orEmpty()
+            .mapNotNull { (it as? JsonObject)?.str("title") }
+            .filter { isUsefulWikiFile(it) }
+            .sortedByDescending { wikiFilePriority(it) }
+            .take(MAX_FANDOM_IMAGES)
+
+        val extraUrls = if (fileTitles.isNotEmpty()) {
+            fetchFandomImageUrls(subdomain, fileTitles)
+        } else {
+            emptyList()
+        }
+
+        val introUrl = extraUrls.firstOrNull { (title, _) ->
+            val lower = title.lowercase()
+            lower.contains("introduction") || lower.contains("first appearance") || lower.contains("anime")
+        }?.second
+
+        val primaryUrl = introUrl ?: leadUrl ?: extraUrls.firstOrNull()?.second ?: return emptyList()
+        val allUrls = (listOf(primaryUrl) + listOfNotNull(leadUrl) + extraUrls.map { it.second }).distinct()
+        return allUrls.mapIndexed { index, url ->
+            CharacterImage(url = url, source = "Fandom Wiki", primary = index == 0)
+        }
+    }
+
+    private suspend fun resolveFandomSubdomain(work: CharacterWork): String? {
+        val cacheKey = "${work.anilistId}:${work.malId}:${work.title}"
+        fandomCache[cacheKey]?.let { cached -> return cached.ifEmpty { null } }
+
+        val candidates = fandomSubdomainCandidates(work)
+        val found = coroutineScope {
+            candidates.map { sub ->
+                async {
+                    val ok = fandomApi(
+                        sub,
+                        mapOf("action" to "query", "meta" to "siteinfo", "format" to "json"),
+                    )?.obj("query")?.obj("general") != null
+                    if (ok) sub else null
+                }
+            }.mapNotNull { it.await() }.firstOrNull()
+        }
+        fandomCache[cacheKey] = found.orEmpty()
+        return found
+    }
+
+    private fun findFandomCharacterPage(subdomain: String, character: WorkCharacter): String? {
+        val root = fandomApi(
+            subdomain,
+            mapOf(
+                "action" to "query",
+                "list" to "search",
+                "srsearch" to character.name,
+                "srlimit" to "5",
+                "format" to "json",
+            ),
+        ) ?: return null
+        val hits = root.obj("query")?.arr("search").orEmpty().mapNotNull { (it as? JsonObject)?.str("title") }
+        return hits.firstOrNull { title ->
+            !title.contains("/") &&
+                !title.contains("(") &&
+                character.allNames.any { CharacterNameMatcher.isSameCharacterName(it, title) }
+        } ?: hits.firstOrNull { title ->
+            !title.contains("/") &&
+                character.allNames.any { CharacterNameMatcher.isSameCharacterName(it, title.substringBefore(" (")) }
+        }
+    }
+
+    private fun fetchFandomImageUrls(subdomain: String, fileTitles: List<String>): List<Pair<String, String>> {
+        val pages = fandomApi(
+            subdomain,
+            mapOf(
+                "action" to "query",
+                "titles" to fileTitles.joinToString("|"),
+                "prop" to "imageinfo",
+                "iiprop" to "url|size",
+                "format" to "json",
+            ),
+        )?.obj("query")?.obj("pages") ?: return emptyList()
+
+        return pages.values.mapNotNull { elem ->
+            val obj = elem as? JsonObject ?: return@mapNotNull null
+            val title = obj.str("title") ?: return@mapNotNull null
+            val info = obj.arr("imageinfo")?.firstOrNull() as? JsonObject ?: return@mapNotNull null
+            val width = info.long("width") ?: 0L
+            val height = info.long("height") ?: 0L
+            if (width < MIN_IMAGE_DIMENSION || height < MIN_IMAGE_DIMENSION) return@mapNotNull null
+            val url = info.str("url")?.takeUnless(::isPlaceholder) ?: return@mapNotNull null
+            title to url
+        }
+    }
+
+    private fun fandomApi(subdomain: String, params: Map<String, String>): JsonObject? {
+        val query = params.entries.joinToString("&") { (k, v) ->
+            "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
+        }
+        val request = Request.Builder()
+            .url("https://$subdomain.fandom.com/api.php?$query")
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "application/json")
+            .build()
+        return try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return null
+                json.parseToJsonElement(response.body.string()).jsonObject
+            }
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "Fandom request failed for $subdomain" }
+            null
+        }
+    }
+
+    private fun fandomSubdomainCandidates(work: CharacterWork): List<String> {
+        val titles = (listOf(work.title) + work.altTitles)
+            .flatMap { listOf(it, it.substringBefore(":").trim(), it.substringBefore(" - ").trim()) }
+            .filter { it.isNotBlank() }
+        val slugs = linkedSetOf<String>()
+        for (t in titles) {
+            val words = t.lowercase().replace(Regex("[^a-z0-9\\s]"), " ").trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            if (words.isEmpty()) continue
+            val compact = words.joinToString("")
+            val hyphen = words.joinToString("-")
+            if (compact.length >= 3) slugs += compact
+            if (hyphen.length >= 3 && hyphen != compact) slugs += hyphen
+        }
+        return slugs.take(MAX_FANDOM_SUBDOMAIN_CANDIDATES)
+    }
+
+    private fun isUsefulWikiFile(title: String): Boolean {
+        val lower = title.lowercase()
+        val hasImageExt = lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".webp")
+        if (!hasImageExt) return false
+        return IGNORED_WIKI_TOKENS.none { lower.contains(it) }
+    }
+
+    private fun wikiFilePriority(title: String): Int {
+        val lower = title.lowercase()
+        var score = 0
+        if (lower.contains("introduction") || lower.contains("first")) score += 4
+        if (lower.contains("anime")) score += 3
+        if (lower.contains("manga")) score += 2
+        if (lower.contains("portrait") || lower.contains("infobox") || lower.contains("profile")) score += 2
+        return score
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private fun workScore(title: String, work: CharacterWork): Int =
@@ -381,10 +565,35 @@ class CharacterImageRepository(
     companion object {
         private const val MY_ANIME_LIST = 1L
         private const val MAX_ANILIST_CHARACTER_PAGES = 8
+        private const val MAX_FANDOM_IMAGES = 8
+        private const val MAX_FANDOM_SUBDOMAIN_CANDIDATES = 4
+        private const val MIN_IMAGE_DIMENSION = 180L
         private const val STRICT_TITLE_SCORE = 85
         private const val LOOSE_TITLE_SCORE = 50
         private const val USER_AGENT = "YomuDoom/1.0 (https://github.com/Marco-arch/YomuDoom)"
         private const val MEDIA_FIELDS =
             "id idMal format title { romaji english native } synonyms coverImage { large }"
+        private val IGNORED_WIKI_TOKENS = listOf("icon", "logo", "wiki", "flag", "badge", "button", "site-", "placeholder")
+        private val ANILIST_SPOILER_REGEX = Regex("~![\\s\\S]*?!~")
+        private val HTML_BREAK_REGEX = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
+        private val HTML_TAG_REGEX = Regex("<[^>]+>")
+        private val MARKDOWN_LINK_REGEX = Regex("\\[([^\\]]+)]\\([^)]+\\)")
+        private val MULTI_NEWLINE_REGEX = Regex("\\n{3,}")
+
+        /** Removes AniList `~!...!~` spoiler blocks and formatting markup from character descriptions. */
+        internal fun sanitizeDescription(raw: String?): String? {
+            if (raw.isNullOrBlank()) return null
+            val cleaned = raw
+                .replace(ANILIST_SPOILER_REGEX, "")
+                .replace(HTML_BREAK_REGEX, "\n")
+                .replace(HTML_TAG_REGEX, "")
+                .replace(MARKDOWN_LINK_REGEX, "$1")
+                .replace("__", "")
+                .replace("**", "")
+                .replace(Regex("[ \\t]+\\n"), "\n")
+                .replace(MULTI_NEWLINE_REGEX, "\n\n")
+                .trim()
+            return cleaned.takeIf { it.isNotBlank() }
+        }
     }
 }
