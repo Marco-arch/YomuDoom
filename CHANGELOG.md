@@ -1,5 +1,21 @@
 # YomuDoom Changelog
 
+## 0.21.23
+
+### Português (Brasil)
+
+- Novo botão **Buscar personagem** na barra inferior do leitor: digite o nome de um personagem da obra que está lendo e veja só imagens dele.
+  - A obra vem do rastreador (AniList/MyAnimeList) quando houver; sem rastreador, o título precisa bater exatamente ou você escolhe a obra.
+  - O nome é procurado apenas entre os personagens daquela obra, e as imagens vêm só do cadastro do próprio personagem (AniList e MyAnimeList).
+  - Proteção contra spoiler: só o retrato principal aparece; as demais imagens ficam ocultas até você tocar nelas ou em "Mostrar todas".
+
+### English
+
+- New **Character search** button in the reader bottom bar: type the name of a character from the work you are reading and see only images of that character.
+  - The work comes from the tracker (AniList/MyAnimeList) when there is one; otherwise the title must match exactly or you pick the work.
+  - The name is only searched among that work's characters, and images come only from that character's own entries (AniList and MyAnimeList).
+  - Spoiler guard: only the main portrait is shown; other images stay hidden until you tap them or "Show all".
+
 ## 0.21.22
 
 ### Português (Brasil)
