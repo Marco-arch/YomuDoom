@@ -3,6 +3,12 @@
 -keep,allowoptimization class eu.kanade.**
 -keep,allowoptimization class tachiyomi.**
 -keep,allowoptimization class mihon.**
+-keep,allowoptimization class yomudoom.**
+
+# Keep generic signatures for Injekt FullTypeReference subclasses under R8
+-keepattributes Signature
+-keep,allowoptimization class * extends uy.kohesive.injekt.api.TypeReference
+-keep,allowoptimization class * extends uy.kohesive.injekt.api.FullTypeReference
 
 # Keep common dependencies used in extensions
 -keep,allowoptimization class androidx.preference.** { public protected *; }

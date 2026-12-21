@@ -1,5 +1,15 @@
 # YomuDoom Changelog
 
+## 0.21.24
+
+### Português (Brasil)
+
+- Corrige crash ao abrir a busca de personagens no leitor (e no envio de métricas de apoio) em builds de release com R8, preservando as assinaturas genéricas do Injekt para o pacote `yomudoom.**`.
+
+### English
+
+- Fixes crash when opening character search in the reader (and in support metrics) on R8 release builds by preserving Injekt generic type signatures for `yomudoom.**`.
+
 ## 0.21.23
 
 ### Português (Brasil)
