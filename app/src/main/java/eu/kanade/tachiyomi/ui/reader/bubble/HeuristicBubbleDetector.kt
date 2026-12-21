@@ -49,10 +49,17 @@ class HeuristicBubbleDetector : BubbleDetector {
         }
 
         val panels = detectPanels(luma, w, h, isRtl)
+        return panels to detectBubblesFromLuma(luma, w, h)
+    }
+
+    /**
+     * Finds both white (light background, dark text) and dark (dark background, light text)
+     * speech bubbles in a luminance buffer and removes overlapping duplicates.
+     */
+    internal fun detectBubblesFromLuma(luma: IntArray, w: Int, h: Int): List<BubbleRect> {
         val whiteBubbles = detectSpeechBubbles(luma, w, h, isDark = false)
         val darkBubbles = detectSpeechBubbles(luma, w, h, isDark = true)
-        val mergedBubbles = deduplicateBubbles(whiteBubbles + darkBubbles)
-        return panels to mergedBubbles
+        return deduplicateBubbles(whiteBubbles + darkBubbles)
     }
 
     internal fun detectFromLuma(
@@ -62,8 +69,7 @@ class HeuristicBubbleDetector : BubbleDetector {
         isRtl: Boolean,
     ): List<BubbleRect> {
         val panels = detectPanels(luma, w, h, isRtl)
-        val rawBubbles = detectSpeechBubbles(luma, w, h)
-        val mergedBubbles = deduplicateBubbles(rawBubbles)
+        val mergedBubbles = detectBubblesFromLuma(luma, w, h)
         val ordered = sortReadingOrder(mergedBubbles, panels, isRtl)
         if (ordered.isNotEmpty()) return ordered
 
