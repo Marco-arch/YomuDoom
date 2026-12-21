@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -56,8 +58,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import yomudoom.feature.characters.CharacterImage
 import yomudoom.feature.characters.CharacterImageRepository
 import yomudoom.feature.characters.CharacterNameMatcher
@@ -170,13 +174,40 @@ private class CharacterSearchState(
         job?.cancel()
         job = scope.launch {
             loadingCharacters = true
-            characters = runCatching { repository.charactersOf(selected) }.getOrDefault(emptyList())
+            val full = runCatching {
+                repository.charactersOf(selected) { partial ->
+                    withContext(Dispatchers.Main) {
+                        characters = partial
+                        if (query.isNotBlank()) {
+                            matches = CharacterNameMatcher.search(query.trim(), partial)
+                        }
+                    }
+                }
+            }.getOrDefault(emptyList())
+            if (full.isNotEmpty()) {
+                characters = full
+            }
             loadingCharacters = false
             if (characters.isEmpty()) {
                 error = "Não foi possível carregar os personagens desta obra. Verifique a conexão."
             } else if (query.isNotBlank()) {
-                search()
+                matches = CharacterNameMatcher.search(query.trim(), characters)
             }
+        }
+    }
+
+    fun onQueryChange(newQuery: String) {
+        query = newQuery
+        error = null
+        val text = newQuery.trim()
+        if (text.isEmpty()) {
+            matches = null
+        } else if (characters.isNotEmpty()) {
+            matches = CharacterNameMatcher.search(text, characters)
+        }
+        if (character != null) {
+            character = null
+            images = emptyList()
         }
     }
 
@@ -206,7 +237,7 @@ private class CharacterSearchState(
 
     fun back() {
         when {
-            character != null && (matches?.size ?: 0) > 1 -> {
+            character != null -> {
                 character = null
                 images = emptyList()
             }
@@ -215,7 +246,7 @@ private class CharacterSearchState(
     }
 
     val canGoBack: Boolean
-        get() = (character != null && (matches?.size ?: 0) > 1) || (pickingWork && work != null)
+        get() = character != null || (pickingWork && work != null)
 
     companion object {
         const val NO_CONNECTION_OR_WORK =
@@ -269,10 +300,10 @@ private fun Header(state: CharacterSearchState, onClose: () -> Unit) {
 
             OutlinedTextField(
                 value = state.query,
-                onValueChange = { state.query = it },
+                onValueChange = state::onQueryChange,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                 singleLine = true,
-                placeholder = { Text("Nome do personagem") },
+                placeholder = { Text("Filtrar personagem pelo nome") },
                 trailingIcon = {
                     IconButton(onClick = state::search) {
                         Icon(Icons.Outlined.Search, contentDescription = "Buscar")
@@ -281,6 +312,11 @@ private fun Header(state: CharacterSearchState, onClose: () -> Unit) {
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { state.search() }),
             )
+            if (state.loadingCharacters) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
         }
     }
 }
@@ -289,18 +325,24 @@ private fun Header(state: CharacterSearchState, onClose: () -> Unit) {
 private fun Body(state: CharacterSearchState) {
     val character = state.character
     val matches = state.matches
+    val isFiltering = state.query.isNotBlank()
     when {
         state.loadingWork && !state.pickingWork -> Loading("Identificando a obra…")
         state.pickingWork -> WorkPicker(state)
-        state.loadingCharacters -> Loading("Carregando personagens da obra…")
-        state.error != null -> Message(state.error!!)
+        state.error != null && state.characters.isEmpty() -> Message(state.error!!)
         character != null -> CharacterImages(state, character)
-        matches == null -> Message(
-            "Digite o nome de um personagem de ${state.work?.title ?: "esta obra"}. " +
-                "Só aparecem personagens desta obra (${state.characters.size} encontrados) e só imagens deles.",
-        )
-        matches.isEmpty() -> Message("Nenhum personagem chamado \"${state.query.trim()}\" nesta obra.")
-        else -> CharacterList(matches, onClick = state::selectCharacter)
+        state.loadingCharacters && state.characters.isEmpty() -> Loading("Carregando personagens…")
+        isFiltering && matches.orEmpty().isEmpty() ->
+            Message("Nenhum personagem chamado \"${state.query.trim()}\" nesta obra.")
+        else -> {
+            val displayed = if (isFiltering) matches.orEmpty() else state.characters
+            val header = if (isFiltering) {
+                "${displayed.size} encontrados"
+            } else {
+                "Personagens de ${state.work?.title ?: "esta obra"} (${displayed.size})"
+            }
+            CharacterList(displayed, header = header, onClick = state::selectCharacter)
+        }
     }
 }
 
@@ -370,33 +412,45 @@ private fun WorkPicker(state: CharacterSearchState) {
 }
 
 @Composable
-private fun CharacterList(characters: List<WorkCharacter>, onClick: (WorkCharacter) -> Unit) {
+private fun CharacterList(
+    characters: List<WorkCharacter>,
+    header: String,
+    onClick: (WorkCharacter) -> Unit,
+) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
             Text(
-                "${characters.size} personagens com esse nome. Qual deles?",
+                header,
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.padding(vertical = 8.dp),
             )
         }
-        items(characters, key = { "${it.anilistId}:${it.malId}" }) { character ->
+        items(characters, key = { "${it.anilistId}:${it.malId}:${it.name}" }) { character ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
                     .clickable { onClick(character) }
-                    .padding(4.dp),
+                    .padding(vertical = 6.dp, horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsyncImage(
-                    model = character.imageUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.width(56.dp).aspectRatio(0.7f).clip(RoundedCornerShape(4.dp)),
-                )
+                // Initial monogram avoids loading/exposing character portraits before selection (spoiler guard).
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = character.name.firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Spacer(Modifier.width(12.dp))
                 CharacterTitle(character)
             }

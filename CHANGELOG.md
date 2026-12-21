@@ -1,5 +1,19 @@
 # YomuDoom Changelog
 
+## 0.21.25
+
+### Português (Brasil)
+
+- Melhora a velocidade e a tela inicial de **Buscar personagem** no leitor:
+  - Exibe os primeiros personagens assim que a primeira página carrega e busca as demais em paralelo, com cache por obra.
+  - Substitui a tela inicial vazia pela lista de personagens da obra (sem miniaturas de retrato, evitando spoiler) e filtra em tempo real conforme você digita.
+
+### English
+
+- Improves speed and initial screen of **Character search** in the reader:
+  - Shows the first characters as soon as page 1 arrives and fetches remaining pages in parallel, with per-work caching.
+  - Replaces the empty initial screen with the work's character list (using spoiler-safe monogram avatars) and filters live as you type.
+
 ## 0.21.24
 
 ### Português (Brasil)

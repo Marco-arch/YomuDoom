@@ -56,8 +56,13 @@ class CharacterImageRepository(
         .callTimeout(20, TimeUnit.SECONDS)
         .build()
 
+    private val workCache = ConcurrentHashMap<Long, List<CharacterWork>>()
+
     /** Works that the manga being read can be, best first. */
     suspend fun resolveWorks(mangaId: Long, title: String): List<CharacterWork> = withContext(Dispatchers.IO) {
+        if (mangaId > 0) {
+            workCache[mangaId]?.let { return@withContext it }
+        }
         val tracks = getTracks.await(mangaId)
         val anilistId = tracks.firstOrNull { it.trackerId == TrackerManager.ANILIST && it.remoteId > 0 }?.remoteId
         val malId = tracks.firstOrNull { it.trackerId == MY_ANIME_LIST && it.remoteId > 0 }?.remoteId
@@ -68,9 +73,15 @@ class CharacterImageRepository(
                 ?: CharacterWork(null, malId, title, emptyList(), null, null, confirmed = true)
             else -> null
         }
-        if (tracked != null) return@withContext listOf(tracked.copy(confirmed = true))
-
-        searchWorks(title)
+        val result = if (tracked != null) {
+            listOf(tracked.copy(confirmed = true))
+        } else {
+            searchWorks(title)
+        }
+        if (mangaId > 0 && result.isNotEmpty()) {
+            workCache[mangaId] = result
+        }
+        result
     }
 
     /** Title search used when the manga has no tracker binding, or when the user searches by hand. */
@@ -93,14 +104,21 @@ class CharacterImageRepository(
     private val characterCache = ConcurrentHashMap<String, List<WorkCharacter>>()
 
     /** The full character list of [work], from AniList and MyAnimeList, merged. */
-    suspend fun charactersOf(work: CharacterWork): List<WorkCharacter> = withContext(Dispatchers.IO) {
+    suspend fun charactersOf(
+        work: CharacterWork,
+        onPartial: suspend (List<WorkCharacter>) -> Unit = {},
+    ): List<WorkCharacter> = withContext(Dispatchers.IO) {
         val key = "${work.anilistId}:${work.malId}"
         characterCache[key]?.let { return@withContext it }
 
         val (anilist, mal) = coroutineScope {
-            val a = async { work.anilistId?.let { fetchAniListCharacters(it) }.orEmpty() }
-            val m = async { work.malId?.let { fetchJikanCharacters(it) }.orEmpty() }
-            a.await() to m.await()
+            val malDeferred = async { work.malId?.let { fetchJikanCharacters(it) }.orEmpty() }
+            val anilistList = work.anilistId?.let { mediaId ->
+                fetchAniListCharacters(mediaId) { partial ->
+                    if (partial.isNotEmpty()) onPartial(partial)
+                }
+            }.orEmpty()
+            anilistList to malDeferred.await()
         }
 
         val merged = anilist.toMutableList()
@@ -184,7 +202,10 @@ class CharacterImageRepository(
         )
     }
 
-    private fun fetchAniListCharacters(mediaId: Long): List<WorkCharacter> {
+    private suspend fun fetchAniListCharacters(
+        mediaId: Long,
+        onFirstPage: suspend (List<WorkCharacter>) -> Unit = {},
+    ): List<WorkCharacter> {
         val query = """
             query (${'$'}id: Int, ${'$'}page: Int) {
               Media(id: ${'$'}id) {
@@ -199,22 +220,21 @@ class CharacterImageRepository(
             }
         """.trimIndent()
 
-        val result = mutableListOf<WorkCharacter>()
-        for (page in 1..MAX_ANILIST_CHARACTER_PAGES) {
+        fun parsePage(page: Int): Pair<List<WorkCharacter>, Boolean> {
             val connection = aniList(
                 query,
                 buildJsonObject {
                     put("id", mediaId)
                     put("page", page)
                 },
-            )?.obj("Media")?.obj("characters") ?: break
+            )?.obj("Media")?.obj("characters") ?: return emptyList<WorkCharacter>() to false
 
-            for (edge in connection.arr("edges").orEmpty()) {
-                val edgeObj = edge as? JsonObject ?: continue
-                val node = edgeObj.obj("node") ?: continue
+            val list = connection.arr("edges").orEmpty().mapNotNull { edge ->
+                val edgeObj = edge as? JsonObject ?: return@mapNotNull null
+                val node = edgeObj.obj("node") ?: return@mapNotNull null
                 val name = node.obj("name")
-                val full = name?.str("full") ?: continue
-                result += WorkCharacter(
+                val full = name?.str("full") ?: return@mapNotNull null
+                WorkCharacter(
                     anilistId = node.long("id"),
                     malId = null,
                     name = full,
@@ -226,9 +246,22 @@ class CharacterImageRepository(
                     imageUrl = node.obj("image")?.str("large")?.takeUnless(::isPlaceholder),
                 )
             }
-            if (connection.obj("pageInfo")?.bool("hasNextPage") != true) break
+            val hasNext = connection.obj("pageInfo")?.bool("hasNextPage") == true
+            return list to hasNext
         }
-        return result.distinctBy { it.anilistId }
+
+        val (firstPage, hasNext) = parsePage(1)
+        if (firstPage.isEmpty()) return emptyList()
+        onFirstPage(firstPage)
+
+        if (!hasNext) return firstPage.distinctBy { it.anilistId }
+
+        val rest = coroutineScope {
+            (2..MAX_ANILIST_CHARACTER_PAGES).map { page ->
+                async { parsePage(page).first }
+            }.flatMap { it.await() }
+        }
+        return (firstPage + rest).distinctBy { it.anilistId }
     }
 
     private fun aniList(query: String, variables: JsonObject): JsonObject? {
