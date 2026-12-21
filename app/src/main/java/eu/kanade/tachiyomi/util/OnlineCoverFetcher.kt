@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.util
 
 import android.graphics.BitmapFactory
+import androidx.annotation.VisibleForTesting
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.util.lang.Hash
@@ -44,6 +45,7 @@ object OnlineCoverFetcher {
     private val json = Json { ignoreUnknownKeys = true }
     private const val USER_AGENT = "YomuDoom/1.0 (https://github.com/Marco-arch/YomuDoom)"
     private const val MANGADEX_PLACEHOLDER_MD5 = "694855f70d4887848147c6debe9c96dc"
+    private const val MIN_MATCH_SCORE = 40
 
     private val coverClient: OkHttpClient by lazy {
         val networkHelper: NetworkHelper = Injekt.get()
@@ -176,7 +178,8 @@ object OnlineCoverFetcher {
         }
     }
 
-    private fun generateTitleQueries(title: String): List<String> {
+    @VisibleForTesting
+    internal fun generateTitleQueries(title: String): List<String> {
         val queries = mutableListOf<String>()
         val cleanTitle = title.replace(Regex("\\[.*?\\]|\\(.*?\\)"), "")
             .replace(Regex("\\s+"), " ")
@@ -238,26 +241,33 @@ object OnlineCoverFetcher {
                 fetched.addAll(anilistDeferred.await())
                 fetched.addAll(mangaDexDeferred.await())
                 fetched.addAll(kitsuDeferred.await())
-                results.addAll(
-                    fetched.map { it to scoreCoverMatch(title, it) }
-                        .filter { it.second >= 40 }
-                        .sortedWith(
-                            compareByDescending<Pair<AvailableCover, Int>> { it.second }
-                                .thenByDescending { (cover, _) ->
-                                    when (cover.source) {
-                                        "AniList" -> 3
-                                        "MangaDex" -> 2
-                                        "Kitsu" -> 1
-                                        else -> 0
-                                    }
-                                },
-                        )
-                        .map { it.first },
-                )
+                results.addAll(rankCovers(title, fetched))
             }
         }
 
         results.distinctBy { it.url }
+    }
+
+    /**
+     * Keeps only covers whose title matches [title] well enough and orders them by match score,
+     * breaking ties by source preference (AniList, then MangaDex, then Kitsu).
+     */
+    @VisibleForTesting
+    internal fun rankCovers(title: String, covers: List<AvailableCover>): List<AvailableCover> {
+        return covers.map { it to scoreCoverMatch(title, it) }
+            .filter { it.second >= MIN_MATCH_SCORE }
+            .sortedWith(
+                compareByDescending<Pair<AvailableCover, Int>> { it.second }
+                    .thenByDescending { (cover, _) -> sourcePriority(cover.source) },
+            )
+            .map { it.first }
+    }
+
+    private fun sourcePriority(source: String): Int = when (source) {
+        "AniList" -> 3
+        "MangaDex" -> 2
+        "Kitsu" -> 1
+        else -> 0
     }
 
     private fun fetchAniListCovers(queries: List<String>): List<AvailableCover> {
