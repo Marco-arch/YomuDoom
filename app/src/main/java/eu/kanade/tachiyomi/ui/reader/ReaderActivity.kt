@@ -53,6 +53,7 @@ import com.hippo.unifile.UniFile
 import eu.kanade.core.util.ifSourcesLoaded
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.presentation.reader.AutoScrollDialog
+import eu.kanade.presentation.reader.CharacterImageSearchDialog
 import eu.kanade.presentation.reader.DisplayRefreshHost
 import eu.kanade.presentation.reader.OrientationSelectDialog
 import eu.kanade.presentation.reader.ReaderBubbleOverlay
@@ -291,7 +292,7 @@ class ReaderActivity : BaseActivity() {
         }
 
         val onDismissRequest = viewModel::closeDialog
-        when (state.dialog) {
+        when (val dialog = state.dialog) {
             is ReaderViewModel.Dialog.Loading -> {
                 AlertDialog(
                     onDismissRequest = {},
@@ -343,6 +344,13 @@ class ReaderActivity : BaseActivity() {
                     onSetAsCover = viewModel::setAsCover,
                     onShare = viewModel::shareImage,
                     onSave = viewModel::saveImage,
+                )
+            }
+            is ReaderViewModel.Dialog.CharacterSearch -> {
+                CharacterImageSearchDialog(
+                    mangaId = dialog.mangaId,
+                    mangaTitle = dialog.mangaTitle,
+                    onDismissRequest = onDismissRequest,
                 )
             }
             null -> {}
@@ -588,6 +596,7 @@ class ReaderActivity : BaseActivity() {
             autoScrollAvailable = state.viewer is WebtoonViewer,
             autoScrollRunning = autoScrollRunning,
             onClickAutoScroll = ::toggleAutoScroll,
+            onClickCharacterSearch = viewModel::openCharacterSearchDialog,
             onClickSettings = viewModel::openSettingsDialog,
         )
     }

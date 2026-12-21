@@ -832,6 +832,11 @@ class ReaderViewModel @JvmOverloads constructor(
         mutableState.update { it.copy(dialog = Dialog.PageActions(page)) }
     }
 
+    fun openCharacterSearchDialog() {
+        val manga = manga ?: return
+        mutableState.update { it.copy(dialog = Dialog.CharacterSearch(manga.id, manga.title)) }
+    }
+
     fun openSettingsDialog() {
         mutableState.update { it.copy(dialog = Dialog.Settings) }
     }
@@ -1204,6 +1209,7 @@ class ReaderViewModel @JvmOverloads constructor(
         data object ReadingModeSelect : Dialog
         data object OrientationModeSelect : Dialog
         data class PageActions(val page: ReaderPage) : Dialog
+        data class CharacterSearch(val mangaId: Long, val mangaTitle: String) : Dialog
     }
 
     sealed interface Event {

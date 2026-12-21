@@ -7,6 +7,7 @@ import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.PersonSearch
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,6 +35,7 @@ fun ReaderBottomBar(
     autoScrollAvailable: Boolean,
     autoScrollRunning: Boolean,
     onClickAutoScroll: () -> Unit,
+    onClickCharacterSearch: () -> Unit,
     onClickSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -78,6 +80,13 @@ fun ReaderBottomBar(
                     contentDescription = stringResource(MR.strings.auto_scroll),
                 )
             }
+        }
+
+        IconButton(onClick = onClickCharacterSearch) {
+            Icon(
+                imageVector = Icons.Outlined.PersonSearch,
+                contentDescription = "Buscar personagem",
+            )
         }
 
         IconButton(onClick = onClickSettings) {
