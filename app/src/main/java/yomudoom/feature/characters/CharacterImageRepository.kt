@@ -24,11 +24,14 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.track.interactor.GetTracks
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.net.URLEncoder
+import java.text.Normalizer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -46,6 +49,8 @@ import java.util.concurrent.TimeUnit
  */
 class CharacterImageRepository(
     private val getTracks: GetTracks = Injekt.get(),
+    private val getManga: GetManga = Injekt.get(),
+    private val preferenceStore: PreferenceStore = Injekt.get(),
     networkHelper: NetworkHelper = Injekt.get(),
 ) {
 
@@ -64,7 +69,7 @@ class CharacterImageRepository(
         if (mangaId > 0) {
             workCache[mangaId]?.let { return@withContext it }
         }
-        val tracks = getTracks.await(mangaId)
+        val tracks = if (mangaId > 0) getTracks.await(mangaId) else emptyList()
         val anilistId = tracks.firstOrNull { it.trackerId == TrackerManager.ANILIST && it.remoteId > 0 }?.remoteId
         val malId = tracks.firstOrNull { it.trackerId == MY_ANIME_LIST && it.remoteId > 0 }?.remoteId
 
@@ -74,10 +79,25 @@ class CharacterImageRepository(
                 ?: CharacterWork(null, malId, title, emptyList(), null, null, confirmed = true)
             else -> null
         }
-        val result = if (tracked != null) {
-            listOf(tracked.copy(confirmed = true))
-        } else {
-            searchWorks(title)
+        val saved = if (tracked == null && mangaId > 0) loadSelectedWork(mangaId) else null
+        val result = when {
+            tracked != null -> listOf(tracked.copy(confirmed = true))
+            saved != null -> listOf(saved.copy(confirmed = true))
+            else -> {
+                val primary = searchWorks(title)
+                if (primary.any { isStrictMatch(title, it) } || mangaId <= 0) {
+                    primary
+                } else {
+                    val altCandidates = mutableListOf<CharacterWork>()
+                    val description = runCatching { getManga.await(mangaId)?.description }.getOrNull()
+                    for (alt in extractDescriptionAltTitles(description).take(3)) {
+                        val altFound = searchWorks(alt)
+                        altCandidates += altFound
+                        if (altFound.any { isStrictMatch(alt, it) }) break
+                    }
+                    (primary + altCandidates).distinctBy(::workIdentityKey)
+                }
+            }
         }
         if (mangaId > 0 && result.isNotEmpty()) {
             workCache[mangaId] = result
@@ -85,14 +105,57 @@ class CharacterImageRepository(
         result
     }
 
+    /** Persists the user's manual work choice for [mangaId] so alternative scan titles are remembered. */
+    fun saveSelectedWork(mangaId: Long, work: CharacterWork) {
+        if (mangaId <= 0) return
+        val confirmed = work.copy(confirmed = true)
+        workCache[mangaId] = listOf(confirmed)
+        val payload = buildJsonObject {
+            work.anilistId?.let { put("anilistId", it) }
+            work.malId?.let { put("malId", it) }
+            put("title", work.title)
+            work.coverUrl?.let { put("coverUrl", it) }
+            work.format?.let { put("format", it) }
+        }.toString()
+        preferenceStore.getString(workPrefKey(mangaId), "").set(payload)
+    }
+
+    private fun loadSelectedWork(mangaId: Long): CharacterWork? {
+        val raw = preferenceStore.getString(workPrefKey(mangaId), "").get()
+        if (raw.isBlank()) return null
+        return runCatching {
+            val obj = json.parseToJsonElement(raw).jsonObject
+            val title = obj.str("title") ?: return null
+            val anilistId = obj.long("anilistId")
+            val malId = obj.long("malId")
+            if (anilistId == null && malId == null) return null
+            CharacterWork(
+                anilistId = anilistId,
+                malId = malId,
+                title = title,
+                altTitles = emptyList(),
+                coverUrl = obj.str("coverUrl"),
+                format = obj.str("format"),
+                confirmed = true,
+            )
+        }.getOrNull()
+    }
+
     /** Title search used when the manga has no tracker binding, or when the user searches by hand. */
     suspend fun searchWorks(title: String): List<CharacterWork> = withContext(Dispatchers.IO) {
+        val queries = titleQueries(title)
         val found = mutableListOf<CharacterWork>()
-        for (query in titleQueries(title).take(3)) {
+        for (query in queries.take(3)) {
             found += searchAniListWorks(query)
             if (found.any { workScore(title, it) >= STRICT_TITLE_SCORE }) break
         }
-        found.distinctBy { it.anilistId }
+        if (found.none { workScore(title, it) >= STRICT_TITLE_SCORE }) {
+            found += searchMangaDexWorks(queries.take(2))
+        }
+        if (found.isEmpty()) {
+            found += searchJikanWorks(queries.firstOrNull() ?: title)
+        }
+        found.distinctBy(::workIdentityKey)
             .map { it to workScore(title, it) }
             .filter { it.second >= LOOSE_TITLE_SCORE }
             .sortedByDescending { it.second }
@@ -534,20 +597,145 @@ class CharacterImageRepository(
         return score
     }
 
+    // ---------------------------------------------------------- MangaDex & Jikan work search
+
+    private fun searchMangaDexWorks(queries: List<String>): List<CharacterWork> {
+        val results = mutableListOf<CharacterWork>()
+        for (query in queries) {
+            if (query.isBlank()) continue
+            val encoded = URLEncoder.encode(query, "UTF-8")
+            val url = "https://api.mangadex.org/manga?title=$encoded&limit=8&includes[]=cover_art" +
+                "&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica&contentRating[]=pornographic"
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "application/json")
+                .build()
+            val root = try {
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) null
+                    else json.parseToJsonElement(response.body.string()).jsonObject
+                }
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN, e) { "MangaDex work search failed" }
+                null
+            } ?: continue
+
+            for (elem in root.arr("data").orEmpty()) {
+                val obj = elem as? JsonObject ?: continue
+                val mangaId = obj.str("id") ?: continue
+                val attr = obj.obj("attributes") ?: continue
+                val titleMap = attr.obj("title")
+                val mainTitle = titleMap?.str("en")
+                    ?: titleMap?.values?.firstNotNullOfOrNull { it.primitiveContent() }
+                    ?: continue
+                val mdAltTitles = attr.arr("altTitles").orEmpty().mapNotNull { alt ->
+                    (alt as? JsonObject)?.values?.firstNotNullOfOrNull { it.primitiveContent() }
+                }
+                val allMdTitles = (listOf(mainTitle) + mdAltTitles).distinct()
+
+                val links = attr.obj("links")
+                val alId = links?.str("al")?.toLongOrNull()
+                val malId = links?.str("mal")?.toLongOrNull()
+
+                val aniWork = when {
+                    alId != null -> fetchAniListWork(id = alId, idMal = null)
+                    malId != null -> fetchAniListWork(id = null, idMal = malId)
+                    else -> searchAniListWorks(mainTitle).firstOrNull()
+                }
+                if (aniWork != null) {
+                    results += aniWork.copy(altTitles = (aniWork.altTitles + allMdTitles).distinct())
+                } else if (malId != null) {
+                    val coverFile = obj.arr("relationships").orEmpty().firstNotNullOfOrNull { rel ->
+                        val relObj = rel as? JsonObject ?: return@firstNotNullOfOrNull null
+                        if (relObj.str("type") == "cover_art") relObj.obj("attributes")?.str("fileName") else null
+                    }
+                    results += CharacterWork(
+                        anilistId = null,
+                        malId = malId,
+                        title = mainTitle,
+                        altTitles = allMdTitles,
+                        coverUrl = coverFile?.let { "https://uploads.mangadex.org/covers/$mangaId/$it.512.jpg" },
+                        format = "MANGA",
+                        confirmed = false,
+                    )
+                }
+            }
+            if (results.isNotEmpty()) break
+        }
+        return results
+    }
+
+    private fun searchJikanWorks(query: String): List<CharacterWork> {
+        if (query.isBlank()) return emptyList()
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val root = jikan("manga?q=$encoded&limit=5") ?: return emptyList()
+        return root.arr("data").orEmpty().mapNotNull { elem ->
+            val obj = elem as? JsonObject ?: return@mapNotNull null
+            val malId = obj.long("mal_id") ?: return@mapNotNull null
+            val title = obj.str("title") ?: return@mapNotNull null
+            val english = obj.str("title_english")
+            val synonyms = obj.arr("title_synonyms").orEmpty().mapNotNull { it.primitiveContent() }
+            val allJikanTitles = (listOfNotNull(english, title) + synonyms).distinct()
+            val aniWork = fetchAniListWork(id = null, idMal = malId)
+            aniWork?.copy(altTitles = (aniWork.altTitles + allJikanTitles).distinct())
+                ?: CharacterWork(
+                    anilistId = null,
+                    malId = malId,
+                    title = english ?: title,
+                    altTitles = allJikanTitles,
+                    coverUrl = jikanImage(obj, preferLarge = true),
+                    format = obj.str("type"),
+                    confirmed = false,
+                )
+        }
+    }
+
     // ---------------------------------------------------------------- helpers
 
-    private fun workScore(title: String, work: CharacterWork): Int =
-        (listOf(work.title) + work.altTitles).maxOfOrNull { OnlineCoverFetcher.scoreTitleMatch(title, it) } ?: 0
+    private fun workScore(title: String, work: CharacterWork): Int {
+        val queries = titleQueries(title).map(::stripDiacritics)
+        val candidates = (listOf(work.title) + work.altTitles).map(::stripDiacritics)
+        return queries.maxOfOrNull { q ->
+            candidates.maxOfOrNull { c -> OnlineCoverFetcher.scoreTitleMatch(q, c) } ?: 0
+        } ?: 0
+    }
 
     private fun titleQueries(title: String): List<String> {
-        val clean = title.replace(Regex("\\[.*?]|\\(.*?\\)"), "").replace(Regex("\\s+"), " ").trim()
-        return listOf(
-            clean,
-            clean.substringBefore(" - ").trim(),
-            clean.substringBefore(":").trim(),
-            title.trim(),
-        ).filter { it.length >= 2 }.distinct()
+        val bracketed = BRACKET_CONTENT_REGEX.findAll(title)
+            .map { it.groupValues[1].ifEmpty { it.groupValues[2] }.trim() }
+            .filter { it.length >= 3 && stripDiacritics(it).lowercase() !in IGNORED_BRACKET_TAGS }
+            .toList()
+        val clean = title.replace(BRACKET_CONTENT_REGEX, "").replace(Regex("\\s+"), " ").trim()
+        return (
+            listOf(
+                clean,
+                clean.substringBefore(" - ").trim(),
+                clean.substringBefore(":").trim(),
+                title.trim(),
+            ) + bracketed
+            ).filter { it.length >= 2 }.distinct()
     }
+
+    private fun extractDescriptionAltTitles(description: String?): List<String> {
+        if (description.isNullOrBlank()) return emptyList()
+        return description.lines()
+            .mapNotNull { line ->
+                ALT_TITLE_LINE_REGEX.find(line.trim())?.groupValues?.getOrNull(1)
+            }
+            .flatMap { raw -> raw.split(',', ';', '|', '/') }
+            .map { it.trim().trim('"', '\'', '.', ' ') }
+            .filter { it.length >= 2 }
+            .distinct()
+    }
+
+    private fun workIdentityKey(work: CharacterWork): String =
+        work.anilistId?.let { "al:$it" } ?: "mal:${work.malId}:${work.title}"
+
+    private fun workPrefKey(mangaId: Long): String = "yomudoom_character_work_$mangaId"
+
+    private fun stripDiacritics(text: String): String =
+        Normalizer.normalize(text, Normalizer.Form.NFD).replace(DIACRITICS_REGEX, "")
 
     private fun isPlaceholder(url: String): Boolean =
         url.contains("/default.jpg") || url.contains("default.png") || url.contains("questionmark")
@@ -574,6 +762,16 @@ class CharacterImageRepository(
         private const val MEDIA_FIELDS =
             "id idMal format title { romaji english native } synonyms coverImage { large }"
         private val IGNORED_WIKI_TOKENS = listOf("icon", "logo", "wiki", "flag", "badge", "button", "site-", "placeholder")
+        private val IGNORED_BRACKET_TAGS = setOf(
+            "pt-br", "pt", "br", "en", "eng", "es", "esp", "scan", "color", "colorido",
+            "webtoon", "manhwa", "manhua", "manga", "novel", "official", "oficial", "hd", "raw",
+        )
+        private val DIACRITICS_REGEX = Regex("\\p{Mn}+")
+        private val BRACKET_CONTENT_REGEX = Regex("\\[(.*?)]|\\((.*?)\\)")
+        private val ALT_TITLE_LINE_REGEX = Regex(
+            "^(?:alt(?:ernative)?\\s*(?:titles?|names?)?|t[ií]tulos?\\s+alternativos?|nomes?\\s+alternativos?|sin[oô]nimos?|synonyms?|aka|also\\s+known\\s+as|other\\s+names?)\\s*[:\\-]\\s*(.+)$",
+            RegexOption.IGNORE_CASE,
+        )
         private val ANILIST_SPOILER_REGEX = Regex("~![\\s\\S]*?!~")
         private val HTML_BREAK_REGEX = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
         private val HTML_TAG_REGEX = Regex("<[^>]+>")

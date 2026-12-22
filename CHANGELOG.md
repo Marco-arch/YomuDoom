@@ -1,5 +1,21 @@
 # YomuDoom Changelog
 
+## 0.21.28
+
+### Português (Brasil)
+
+- Melhora a identificação de obras com títulos alternativos na busca de personagens do leitor:
+  - Passa a consultar também o **MangaDex** (que indexa títulos alternativos em português e de scans, como *As Aventuras de Greed* → *Overgeared*) e o **MyAnimeList (Jikan)** como alternativa ao AniList.
+  - Extrai títulos alternativos informados entre parênteses/colchetes ou na descrição da obra.
+  - Salva por obra a escolha manual feita em **Trocar** para não precisar selecionar novamente nas próximas leituras.
+
+### English
+
+- Improves work matching for alternative titles in reader character search:
+  - Adds **MangaDex** (which indexes localized and scanlation alternative titles) and **MyAnimeList (Jikan)** fallbacks alongside AniList.
+  - Extracts alternative titles from parenthetical/bracketed title parts and the work description.
+  - Persists manual work selections per manga so future readings remember the linked work.
+
 ## 0.21.27
 
 ### Português (Brasil)

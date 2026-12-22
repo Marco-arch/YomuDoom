@@ -164,8 +164,11 @@ private class CharacterSearchState(
         }
     }
 
-    fun selectWork(selected: CharacterWork) {
-        work = selected
+    fun selectWork(selected: CharacterWork, fromUser: Boolean = false) {
+        if (fromUser && mangaId > 0) {
+            repository.saveSelectedWork(mangaId, selected)
+        }
+        work = selected.copy(confirmed = selected.confirmed || fromUser)
         pickingWork = false
         character = null
         matches = null
@@ -378,7 +381,7 @@ private fun WorkPicker(state: CharacterSearchState) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable { state.selectWork(work) }
+                            .clickable { state.selectWork(work, fromUser = true) }
                             .padding(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
