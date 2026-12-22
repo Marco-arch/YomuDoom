@@ -51,17 +51,25 @@ object NotificationHandler {
     }
 
     /**
+     * Returns an [Intent] that prompts the user with the APK installer.
+     *
+     * @param uri uri of apk to install
+     */
+    fun installApkIntent(uri: Uri): Intent {
+        return Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, ExtensionInstaller.APK_MIME)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
+        }
+    }
+
+    /**
      * Returns [PendingIntent] that prompts user with apk install intent
      *
      * @param context context
      * @param uri uri of apk that is installed
      */
     fun installApkPendingActivity(context: Context, uri: Uri): PendingIntent {
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, ExtensionInstaller.APK_MIME)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
-        }
-        return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+        return PendingIntent.getActivity(context, 0, installApkIntent(uri), PendingIntent.FLAG_IMMUTABLE)
     }
 
     fun openUrl(context: Context, url: String): PendingIntent {

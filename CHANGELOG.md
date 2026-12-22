@@ -1,5 +1,21 @@
 # YomuDoom Changelog
 
+## 0.21.27
+
+### Português (Brasil)
+
+- Melhora a experiência ao baixar atualizações do aplicativo:
+  - Exibe feedback imediato ao iniciar o download e em caso de erro, mesmo sem notificações ativas.
+  - Solicita permissão de notificações no Android 13+ ao baixar a atualização, se ainda não tiver sido concedida.
+  - Abre automaticamente o instalador do Android ao concluir o download quando o app estiver em primeiro plano (mantendo a notificação como alternativa).
+
+### English
+
+- Improves the in-app update download experience:
+  - Shows immediate feedback when starting the download and on download errors, even when notifications are disabled.
+  - Requests notification permission on Android 13+ when starting an update download if not granted yet.
+  - Automatically opens the Android package installer when the download finishes while the app is in the foreground (keeping the notification as fallback).
+
 ## 0.21.26
 
 ### Português (Brasil)
