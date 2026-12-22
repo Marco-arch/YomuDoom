@@ -570,7 +570,9 @@ class CharacterImageRepository(
             .filter { it.isNotBlank() }
         val slugs = linkedSetOf<String>()
         for (t in titles) {
-            val words = t.lowercase().replace(Regex("[^a-z0-9\\s]"), " ").trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            val words = t.lowercase().replace(Regex("[^a-z0-9\\s]"), " ").trim().split(Regex("\\s+")).filter {
+                it.isNotEmpty()
+            }
             if (words.isEmpty()) continue
             val compact = words.joinToString("")
             val hyphen = words.joinToString("-")
@@ -582,7 +584,8 @@ class CharacterImageRepository(
 
     private fun isUsefulWikiFile(title: String): Boolean {
         val lower = title.lowercase()
-        val hasImageExt = lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".webp")
+        val hasImageExt =
+            lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".webp")
         if (!hasImageExt) return false
         return IGNORED_WIKI_TOKENS.none { lower.contains(it) }
     }
@@ -613,8 +616,11 @@ class CharacterImageRepository(
                 .build()
             val root = try {
                 client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) null
-                    else json.parseToJsonElement(response.body.string()).jsonObject
+                    if (!response.isSuccessful) {
+                        null
+                    } else {
+                        json.parseToJsonElement(response.body.string()).jsonObject
+                    }
                 }
             } catch (e: Exception) {
                 logcat(LogPriority.WARN, e) { "MangaDex work search failed" }
@@ -761,7 +767,8 @@ class CharacterImageRepository(
         private const val USER_AGENT = "YomuDoom/1.0 (https://github.com/Marco-arch/YomuDoom)"
         private const val MEDIA_FIELDS =
             "id idMal format title { romaji english native } synonyms coverImage { large }"
-        private val IGNORED_WIKI_TOKENS = listOf("icon", "logo", "wiki", "flag", "badge", "button", "site-", "placeholder")
+        private val IGNORED_WIKI_TOKENS =
+            listOf("icon", "logo", "wiki", "flag", "badge", "button", "site-", "placeholder")
         private val IGNORED_BRACKET_TAGS = setOf(
             "pt-br", "pt", "br", "en", "eng", "es", "esp", "scan", "color", "colorido",
             "webtoon", "manhwa", "manhua", "manga", "novel", "official", "oficial", "hd", "raw",

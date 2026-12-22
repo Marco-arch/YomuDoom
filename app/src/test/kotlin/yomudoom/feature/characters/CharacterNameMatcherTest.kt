@@ -69,7 +69,9 @@ class CharacterNameMatcherTest {
 
     @Test
     fun `sanitizeDescription removes AniList spoilers and markup`() {
-        val raw = "<b>Waitress</b> at [Anteiku](https://example.com).<br>~!Major plot spoiler\nacross lines!~ __Ghoul__."
+        val raw =
+            "<b>Waitress</b> at [Anteiku](https://example.com).<br>" +
+                "~!Major plot spoiler\nacross lines!~ __Ghoul__."
         val cleaned = CharacterImageRepository.sanitizeDescription(raw)
         assertEquals("Waitress at Anteiku.\n Ghoul.", cleaned)
         assertNull(CharacterImageRepository.sanitizeDescription("~!Only spoiler!~"))
