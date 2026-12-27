@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.track
 
+import eu.kanade.tachiyomi.data.track.acervo.Acervo
 import eu.kanade.tachiyomi.data.track.anilist.Anilist
 import eu.kanade.tachiyomi.data.track.bangumi.Bangumi
 import eu.kanade.tachiyomi.data.track.hikka.Hikka
@@ -34,6 +35,9 @@ class TrackerManager {
     val hikka = Hikka(10L)
     val mangaBaka = MangaBaka(MANGABAKA)
 
+    // Far from the inherited ids, so a tracker added upstream never takes over saved entries.
+    val acervo = Acervo(1001L)
+
     val trackers = listOf(
         myAnimeList,
         aniList,
@@ -46,6 +50,7 @@ class TrackerManager {
         suwayomi,
         hikka,
         mangaBaka,
+        acervo,
     )
 
     fun loggedInTrackers() = trackers.filter { it.isLoggedIn }

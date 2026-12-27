@@ -1010,4 +1010,7 @@
     <string name="cover_recovery_results_title">Capas atualizadas</string>
     <string name="cover_recovery_updated_count">%d capas atualizadas com sucesso</string>
     <string name="cover_recovery_no_updates">Nenhuma capa precisou ser atualizada.</string>
+    <string name="acervo_code">Código de conexão</string>
+    <string name="acervo_code_hint">No Acervo, abra Perfil, toque em “Conectar YomuDoom” e cole o código aqui.</string>
+    <string name="acervo_invalid_code">Código inválido ou desconectado. Crie outro no seu perfil do Acervo.</string>
 </resources>

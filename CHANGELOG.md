@@ -1,5 +1,19 @@
 # YomuDoom Changelog
 
+## 0.21.29
+
+### Português (Brasil)
+
+- Adiciona o **Acervo** aos serviços de rastreamento: conecte sua estante com um código e mantenha capítulo, status, nota e datas em dia.
+  - Fica desligado até você conectar uma conta em **Configurações > Rastreamento**.
+  - Remover o rastreamento no aplicativo não apaga nada da estante.
+
+### English
+
+- Adds **Acervo** to the tracking services: connect your bookshelf with a code and keep chapter, status, score and dates in sync.
+  - Off until you connect an account in **Settings > Tracking**.
+  - Removing the tracking in the app never deletes anything from the shelf.
+
 ## 0.21.28
 
 ### Português (Brasil)

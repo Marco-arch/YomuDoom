@@ -84,6 +84,7 @@ object SettingsTrackingScreen : SearchableSettings {
                     TrackingLoginDialog(
                         tracker = tracker,
                         uNameStringRes = uNameStringRes,
+                        passwordStringRes = passwordStringRes,
                         onDismissRequest = { dialog = null },
                     )
                 }
@@ -165,6 +166,11 @@ object SettingsTrackingScreen : SearchableSettings {
                         login = { context.openInBrowser(HikkaApi.authUrl(), forceDefaultBrowser = true) },
                         logout = { dialog = LogoutDialog(trackerManager.hikka) },
                     ),
+                    Preference.PreferenceItem.TrackerPreference(
+                        tracker = trackerManager.acervo,
+                        login = { dialog = LoginDialog(trackerManager.acervo, null, MR.strings.acervo_code) },
+                        logout = { dialog = LogoutDialog(trackerManager.acervo) },
+                    ),
                     Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.tracking_info)),
                 ),
             ),
@@ -187,7 +193,8 @@ object SettingsTrackingScreen : SearchableSettings {
     @Composable
     private fun TrackingLoginDialog(
         tracker: Tracker,
-        uNameStringRes: StringResource,
+        uNameStringRes: StringResource?,
+        passwordStringRes: StringResource,
         onDismissRequest: () -> Unit,
     ) {
         val context = LocalContext.current
@@ -216,17 +223,21 @@ object SettingsTrackingScreen : SearchableSettings {
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .semantics { contentType = ContentType.Username + ContentType.EmailAddress },
-                        value = username,
-                        onValueChange = { username = it },
-                        label = { Text(text = stringResource(uNameStringRes)) },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                        singleLine = true,
-                        isError = inputError && !processing,
-                    )
+                    if (uNameStringRes != null) {
+                        OutlinedTextField(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics { contentType = ContentType.Username + ContentType.EmailAddress },
+                            value = username,
+                            onValueChange = { username = it },
+                            label = { Text(text = stringResource(uNameStringRes)) },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                            singleLine = true,
+                            isError = inputError && !processing,
+                        )
+                    } else {
+                        Text(text = stringResource(MR.strings.acervo_code_hint))
+                    }
 
                     var hidePassword by remember { mutableStateOf(true) }
                     OutlinedTextField(
@@ -235,7 +246,7 @@ object SettingsTrackingScreen : SearchableSettings {
                             .semantics { contentType = ContentType.Password },
                         value = password,
                         onValueChange = { password = it },
-                        label = { Text(text = stringResource(MR.strings.password)) },
+                        label = { Text(text = stringResource(passwordStringRes)) },
                         trailingIcon = {
                             IconButton(onClick = { hidePassword = !hidePassword }) {
                                 Icon(
@@ -265,7 +276,9 @@ object SettingsTrackingScreen : SearchableSettings {
             confirmButton = {
                 Button(
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = !processing && username.text.isNotBlank() && password.text.isNotBlank(),
+                    enabled = !processing &&
+                        (uNameStringRes == null || username.text.isNotBlank()) &&
+                        password.text.isNotBlank(),
                     onClick = {
                         scope.launchIO {
                             processing = true
@@ -350,7 +363,9 @@ object SettingsTrackingScreen : SearchableSettings {
 
 private data class LoginDialog(
     val tracker: Tracker,
-    val uNameStringRes: StringResource,
+    /** Null when the service only asks for a code. */
+    val uNameStringRes: StringResource?,
+    val passwordStringRes: StringResource = MR.strings.password,
 )
 
 private data class LogoutDialog(

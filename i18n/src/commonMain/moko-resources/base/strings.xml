@@ -1153,4 +1153,7 @@
     <string name="cover_recovery_results_title">Updated covers</string>
     <string name="cover_recovery_updated_count">%d covers updated successfully</string>
     <string name="cover_recovery_no_updates">No covers were updated.</string>
+    <string name="acervo_code">Connection code</string>
+    <string name="acervo_code_hint">In Acervo, open Profile, tap “Conectar YomuDoom” and paste the code here.</string>
+    <string name="acervo_invalid_code">Invalid or disconnected code. Create another one in your Acervo profile.</string>
 </resources>
