@@ -1,5 +1,21 @@
 # YomuDoom Changelog
 
+## 0.21.30
+
+### Português (Brasil)
+
+- Adiciona **Enviar biblioteca ao Acervo** em **Configurações > Rastreamento**: manda de uma vez todos os mangás ainda não conectados, com capítulo, status e datas.
+  - O que já está na estante é mantido, e o capítulo só avança.
+  - Mangás sem correspondência certa ficam de fora e aparecem em uma lista no fim.
+  - Pode ser interrompido; ao enviar de novo, continua do que falta.
+
+### English
+
+- Adds **Send library to Acervo** in **Settings > Tracking**: sends every manga not connected yet at once, with chapter, status and dates.
+  - What is already on the shelf is kept, and the chapter only moves forward.
+  - Manga without a certain match are left out and listed at the end.
+  - It can be stopped; sending again continues with what is missing.
+
 ## 0.21.29
 
 ### Português (Brasil)

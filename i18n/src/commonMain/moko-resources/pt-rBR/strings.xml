@@ -1013,4 +1013,16 @@
     <string name="acervo_code">Código de conexão</string>
     <string name="acervo_code_hint">No Acervo, abra Perfil, toque em “Conectar YomuDoom” e cole o código aqui.</string>
     <string name="acervo_invalid_code">Código inválido ou desconectado. Crie outro no seu perfil do Acervo.</string>
+    <string name="acervo_export">Enviar biblioteca ao Acervo</string>
+    <string name="acervo_export_summary">Adiciona os mangás que ainda não estão na sua estante, com o capítulo em que você parou</string>
+    <string name="acervo_export_confirm">Todos os mangás da biblioteca ainda não conectados ao Acervo vão para a sua estante, com capítulo, status e datas. O que já está na estante é mantido.\n\nMangás sem título exatamente igual ficam de fora e aparecem em uma lista no fim. Uma biblioteca grande pode levar vários minutos.</string>
+    <string name="acervo_export_start">Enviar</string>
+    <string name="acervo_export_running">Enviando biblioteca ao Acervo</string>
+    <string name="acervo_export_progress">Enviando %1$d de %2$d. Toque para parar.</string>
+    <string name="acervo_export_done">Biblioteca enviada ao Acervo</string>
+    <string name="acervo_export_stopped">O envio ao Acervo parou</string>
+    <string name="acervo_export_result">Enviados: %1$d. De fora: %2$d.</string>
+    <string name="acervo_export_show_left_out">Ver os de fora</string>
+    <string name="acervo_export_no_match">sem correspondência certa. Conecte no rastreamento do mangá.</string>
+    <string name="acervo_export_no_answer">o serviço não respondeu. Tente mais tarde.</string>
 </resources>

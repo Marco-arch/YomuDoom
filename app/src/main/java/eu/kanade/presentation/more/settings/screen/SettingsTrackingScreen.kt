@@ -20,8 +20,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +49,7 @@ import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
+import eu.kanade.tachiyomi.data.track.acervo.AcervoExportJob
 import eu.kanade.tachiyomi.data.track.anilist.AnilistApi
 import eu.kanade.tachiyomi.data.track.bangumi.BangumiApi
 import eu.kanade.tachiyomi.data.track.hikka.HikkaApi
@@ -88,6 +91,9 @@ object SettingsTrackingScreen : SearchableSettings {
                         onDismissRequest = { dialog = null },
                     )
                 }
+                is AcervoExportDialog -> {
+                    AcervoExportConfirmation(onDismissRequest = { dialog = null })
+                }
                 is LogoutDialog -> {
                     TrackingLogoutDialog(
                         tracker = tracker,
@@ -96,6 +102,10 @@ object SettingsTrackingScreen : SearchableSettings {
                 }
             }
         }
+
+        val acervoConnected by remember { trackerManager.acervo.isLoggedInFlow }
+            .collectAsState(trackerManager.acervo.isLoggedIn)
+        val acervoExport by remember { AcervoExportJob.stateFlow(context) }.collectAsState(null)
 
         val enhancedTrackers = trackerManager.trackers
             .filter { it is EnhancedTracker }
@@ -125,7 +135,7 @@ object SettingsTrackingScreen : SearchableSettings {
             ),
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.services),
-                preferenceItems = listOf(
+                preferenceItems = listOfNotNull(
                     Preference.PreferenceItem.TrackerPreference(
                         tracker = trackerManager.mangaBaka,
                         login = { context.openInBrowser(MangaBakaApi.authUrl(), forceDefaultBrowser = true) },
@@ -171,6 +181,11 @@ object SettingsTrackingScreen : SearchableSettings {
                         login = { dialog = LoginDialog(trackerManager.acervo, null, MR.strings.acervo_code) },
                         logout = { dialog = LogoutDialog(trackerManager.acervo) },
                     ),
+                    acervoExportPreference(
+                        state = acervoExport,
+                        onStart = { dialog = AcervoExportDialog },
+                        onStop = { AcervoExportJob.stop(context) },
+                    ).takeIf { acervoConnected },
                     Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.tracking_info)),
                 ),
             ),
@@ -187,6 +202,48 @@ object SettingsTrackingScreen : SearchableSettings {
                         } + listOf(Preference.PreferenceItem.InfoPreference(enhancedTrackerInfo))
                     ),
             ),
+        )
+    }
+
+    @Composable
+    private fun acervoExportPreference(
+        state: AcervoExportJob.State?,
+        onStart: () -> Unit,
+        onStop: () -> Unit,
+    ) = Preference.PreferenceItem.TextPreference(
+        title = stringResource(MR.strings.acervo_export),
+        subtitle = when (state) {
+            is AcervoExportJob.State.Running ->
+                stringResource(MR.strings.acervo_export_progress, state.done, state.total)
+            is AcervoExportJob.State.Finished ->
+                stringResource(MR.strings.acervo_export_result, state.sent, state.leftOut)
+            null -> stringResource(MR.strings.acervo_export_summary)
+        },
+        onClick = if (state is AcervoExportJob.State.Running) onStop else onStart,
+    )
+
+    @Composable
+    private fun AcervoExportConfirmation(onDismissRequest: () -> Unit) {
+        val context = LocalContext.current
+        AlertDialog(
+            onDismissRequest = onDismissRequest,
+            title = { Text(text = stringResource(MR.strings.acervo_export)) },
+            text = { Text(text = stringResource(MR.strings.acervo_export_confirm)) },
+            dismissButton = {
+                TextButton(onClick = onDismissRequest) {
+                    Text(text = stringResource(MR.strings.action_cancel))
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        AcervoExportJob.start(context)
+                        onDismissRequest()
+                    },
+                ) {
+                    Text(text = stringResource(MR.strings.acervo_export_start))
+                }
+            },
         )
     }
 
@@ -367,6 +424,8 @@ private data class LoginDialog(
     val uNameStringRes: StringResource?,
     val passwordStringRes: StringResource = MR.strings.password,
 )
+
+private data object AcervoExportDialog
 
 private data class LogoutDialog(
     val tracker: Tracker,

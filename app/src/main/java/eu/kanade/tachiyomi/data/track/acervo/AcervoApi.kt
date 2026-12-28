@@ -78,8 +78,8 @@ class AcervoApi(
         }
     }
 
-    /** Saves the progress. Acervo adds the manga to the shelf when it is new. */
-    suspend fun saveManga(track: Track) = withIOContext {
+    /** Saves the progress and returns the shelf entry. Acervo adds the manga to the shelf when it is new. */
+    suspend fun saveManga(track: Track): AcervoManga = withIOContext {
         val body = buildJsonObject {
             put("status", track.toAcervoStatus())
             put("chapters_read", track.last_chapter_read)
@@ -87,16 +87,18 @@ class AcervoApi(
             put("started_at", track.started_reading_date.toIsoDate())
             put("finished_at", track.finished_reading_date.toIsoDate())
         }
-        client.newCall(
-            PUT(
-                "$API_URL/manga/${track.remote_id}",
-                headers(key()),
-                body.toString().toRequestBody(jsonMime),
-                CacheControl.FORCE_NETWORK,
-            ),
-        )
-            .awaitSuccess()
-            .close()
+        with(json) {
+            client.newCall(
+                PUT(
+                    "$API_URL/manga/${track.remote_id}",
+                    headers(key()),
+                    body.toString().toRequestBody(jsonMime),
+                    CacheControl.FORCE_NETWORK,
+                ),
+            )
+                .awaitSuccess()
+                .parseAs<AcervoManga>()
+        }
     }
 
     private fun headers(key: String): Headers = Headers.headersOf("Authorization", "Bearer $key")
@@ -104,7 +106,7 @@ class AcervoApi(
     companion object {
         private const val BASE_URL = "https://acervo-gilt.vercel.app"
         private const val API_URL = "$BASE_URL/api/app"
-        private const val SHELF_URL = "$BASE_URL/estante"
+        const val SHELF_URL = "$BASE_URL/estante"
     }
 }
 
@@ -135,4 +137,18 @@ internal fun Track.copyFrom(remote: AcervoManga) {
     score = remote.rating?.toDouble() ?: 0.0
     started_reading_date = remote.startedAt.toEpochMillis()
     finished_reading_date = remote.finishedAt.toEpochMillis()
+}
+
+/** What was read in the app. Dates are 0 when unknown. */
+data class LocalReading(val lastChapter: Double, val startedAt: Long, val lastReadAt: Long)
+
+internal fun Track.addLocalReading(reading: LocalReading?) {
+    if (reading == null) return
+    if (status == Acervo.PLAN_TO_READ) status = Acervo.READING
+    if (reading.lastChapter > last_chapter_read) last_chapter_read = reading.lastChapter
+    if (started_reading_date == 0L) started_reading_date = reading.startedAt
+    if (status != Acervo.COMPLETED && total_chapters > 0 && last_chapter_read >= total_chapters) {
+        status = Acervo.COMPLETED
+        if (finished_reading_date == 0L) finished_reading_date = reading.lastReadAt
+    }
 }

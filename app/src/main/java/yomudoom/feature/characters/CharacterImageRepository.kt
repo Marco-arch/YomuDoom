@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.util.OnlineCoverFetcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -30,10 +31,12 @@ import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.track.interactor.GetTracks
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.io.IOException
 import java.net.URLEncoder
 import java.text.Normalizer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Finds images of one character of one work.
@@ -52,6 +55,11 @@ class CharacterImageRepository(
     private val getManga: GetManga = Injekt.get(),
     private val preferenceStore: PreferenceStore = Injekt.get(),
     networkHelper: NetworkHelper = Injekt.get(),
+    /**
+     * For long unattended jobs: waits when AniList limits the requests, throws when it does not answer
+     * (so "no answer" is never taken as "no such work") and does not lend titles to guessed works.
+     */
+    private val unattended: Boolean = false,
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -103,6 +111,19 @@ class CharacterImageRepository(
             workCache[mangaId] = result
         }
         result
+    }
+
+    /**
+     * The work of a library manga, only when there is no doubt: linked by a tracker, chosen by the user,
+     * or with exactly the same title. Meant for jobs where nobody checks each result.
+     */
+    suspend fun findExactWork(mangaId: Long, title: String, description: String?): CharacterWork? {
+        val alternatives = extractDescriptionAltTitles(description).take(3)
+        val works = resolveWorks(mangaId, title)
+        pickExactWork(fullTitles(title) + alternatives, works)?.let { return it }
+        // Without a strict match the alternative titles were already searched above.
+        if (works.none { isStrictMatch(title, it) }) return null
+        return alternatives.firstNotNullOfOrNull { pickExactWork(listOf(it), searchWorks(it)) }
     }
 
     /** Persists the user's manual work choice for [mangaId] so alternative scan titles are remembered. */
@@ -236,7 +257,7 @@ class CharacterImageRepository(
 
     // ---------------------------------------------------------------- AniList
 
-    private fun fetchAniListWork(id: Long?, idMal: Long?): CharacterWork? {
+    private suspend fun fetchAniListWork(id: Long?, idMal: Long?): CharacterWork? {
         val query = """
             query (${'$'}id: Int, ${'$'}idMal: Int) {
               Media(id: ${'$'}id, idMal: ${'$'}idMal, type: MANGA) { $MEDIA_FIELDS }
@@ -252,7 +273,7 @@ class CharacterImageRepository(
         return data.obj("Media")?.let(::parseWork)
     }
 
-    private fun searchAniListWorks(search: String): List<CharacterWork> {
+    private suspend fun searchAniListWorks(search: String): List<CharacterWork> {
         val query = """
             query (${'$'}search: String) {
               Page(page: 1, perPage: 10) {
@@ -279,6 +300,7 @@ class CharacterImageRepository(
             coverUrl = media.obj("coverImage")?.str("large"),
             format = media.str("format"),
             confirmed = false,
+            popularity = media.long("popularity") ?: 0,
         )
     }
 
@@ -300,7 +322,7 @@ class CharacterImageRepository(
             }
         """.trimIndent()
 
-        fun parsePage(page: Int): Pair<List<WorkCharacter>, Boolean> {
+        suspend fun parsePage(page: Int): Pair<List<WorkCharacter>, Boolean> {
             val connection = aniList(
                 query,
                 buildJsonObject {
@@ -345,7 +367,7 @@ class CharacterImageRepository(
         return (firstPage + rest).distinctBy { it.anilistId }
     }
 
-    private fun aniList(query: String, variables: JsonObject): JsonObject? {
+    private suspend fun aniList(query: String, variables: JsonObject): JsonObject? {
         val payload = buildJsonObject {
             put("query", query)
             put("variables", variables)
@@ -356,15 +378,26 @@ class CharacterImageRepository(
             .header("Accept", "application/json")
             .post(payload.toRequestBody("application/json".toMediaType()))
             .build()
-        return try {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return null
-                json.parseToJsonElement(response.body.string()).jsonObject.obj("data")
+        repeat(ANILIST_ATTEMPTS) {
+            val waitSeconds = try {
+                client.newCall(request).execute().use { response ->
+                    when {
+                        response.isSuccessful ->
+                            return json.parseToJsonElement(response.body.string()).jsonObject.obj("data")
+                        // AniList answers 404 when the work does not exist.
+                        !unattended || response.code == 404 -> return null
+                        response.code == 429 -> response.header("Retry-After")?.toLongOrNull() ?: 60L
+                        else -> throw IOException("AniList: HTTP ${response.code}")
+                    }
+                }
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN, e) { "AniList request failed" }
+                if (unattended) throw e
+                return null
             }
-        } catch (e: Exception) {
-            logcat(LogPriority.WARN, e) { "AniList request failed" }
-            null
+            delay(waitSeconds.coerceIn(1, 90).seconds)
         }
+        throw IOException("AniList: HTTP 429")
     }
 
     // ---------------------------------------------------------- Jikan (MAL)
@@ -602,7 +635,7 @@ class CharacterImageRepository(
 
     // ---------------------------------------------------------- MangaDex & Jikan work search
 
-    private fun searchMangaDexWorks(queries: List<String>): List<CharacterWork> {
+    private suspend fun searchMangaDexWorks(queries: List<String>): List<CharacterWork> {
         val results = mutableListOf<CharacterWork>()
         for (query in queries) {
             if (query.isBlank()) continue
@@ -649,7 +682,10 @@ class CharacterImageRepository(
                     malId != null -> fetchAniListWork(id = null, idMal = malId)
                     else -> searchAniListWorks(mainTitle).firstOrNull()
                 }
-                if (aniWork != null) {
+                val linked = alId != null || malId != null
+                if (aniWork != null && unattended && !linked) {
+                    results += aniWork
+                } else if (aniWork != null) {
                     results += aniWork.copy(altTitles = (aniWork.altTitles + allMdTitles).distinct())
                 } else if (malId != null) {
                     val coverFile = obj.arr("relationships").orEmpty().firstNotNullOfOrNull { rel ->
@@ -672,7 +708,7 @@ class CharacterImageRepository(
         return results
     }
 
-    private fun searchJikanWorks(query: String): List<CharacterWork> {
+    private suspend fun searchJikanWorks(query: String): List<CharacterWork> {
         if (query.isBlank()) return emptyList()
         val encoded = URLEncoder.encode(query, "UTF-8")
         val root = jikan("manga?q=$encoded&limit=5") ?: return emptyList()
@@ -758,6 +794,8 @@ class CharacterImageRepository(
 
     companion object {
         private const val MY_ANIME_LIST = 1L
+        private const val ANILIST_ATTEMPTS = 4
+        private const val CLEAR_LEAD = 10
         private const val MAX_ANILIST_CHARACTER_PAGES = 8
         private const val MAX_FANDOM_IMAGES = 8
         private const val MAX_FANDOM_SUBDOMAIN_CANDIDATES = 4
@@ -766,7 +804,7 @@ class CharacterImageRepository(
         private const val LOOSE_TITLE_SCORE = 50
         private const val USER_AGENT = "YomuDoom/1.0 (https://github.com/Marco-arch/YomuDoom)"
         private const val MEDIA_FIELDS =
-            "id idMal format title { romaji english native } synonyms coverImage { large }"
+            "id idMal format popularity title { romaji english native } synonyms coverImage { large }"
         private val IGNORED_WIKI_TOKENS =
             listOf("icon", "logo", "wiki", "flag", "badge", "button", "site-", "placeholder")
         private val IGNORED_BRACKET_TAGS = setOf(
@@ -784,6 +822,34 @@ class CharacterImageRepository(
         private val HTML_TAG_REGEX = Regex("<[^>]+>")
         private val MARKDOWN_LINK_REGEX = Regex("\\[([^\\]]+)]\\([^)]+\\)")
         private val MULTI_NEWLINE_REGEX = Regex("\\n{3,}")
+
+        /** The title without scan tags, plus any other title given in brackets. */
+        internal fun fullTitles(title: String): List<String> =
+            (
+                listOf(title.replace(BRACKET_CONTENT_REGEX, "")) +
+                    BRACKET_CONTENT_REGEX.findAll(title).map { it.groupValues[1].ifEmpty { it.groupValues[2] } }
+                )
+                .filter { titleKey(it).length >= 2 && it.trim().lowercase() !in IGNORED_BRACKET_TAGS }
+
+        /**
+         * The work that carries exactly one of [titles]. When several do, the one far better known than
+         * the others; null if none stands out.
+         */
+        internal fun pickExactWork(titles: List<String>, works: List<CharacterWork>): CharacterWork? {
+            works.firstOrNull { it.confirmed }?.let { return it }
+            val keys = titles.map(::titleKey).filter { it.isNotEmpty() }.toSet()
+            val exact = works
+                .filter { it.format != "NOVEL" && (it.altTitles + it.title).any { name -> titleKey(name) in keys } }
+                .distinctBy { it.anilistId ?: it.malId }
+                .sortedByDescending { it.popularity }
+            val best = exact.firstOrNull() ?: return null
+            val next = exact.getOrNull(1) ?: return best
+            return best.takeIf { it.popularity > 0 && it.popularity >= next.popularity * CLEAR_LEAD }
+        }
+
+        private fun titleKey(title: String): String =
+            Normalizer.normalize(title, Normalizer.Form.NFKD).replace(DIACRITICS_REGEX, "")
+                .lowercase().filter(Char::isLetterOrDigit)
 
         /** Removes AniList `~!...!~` spoiler blocks and formatting markup from character descriptions. */
         internal fun sanitizeDescription(raw: String?): String? {

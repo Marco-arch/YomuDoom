@@ -31,6 +31,8 @@ object Notifications {
     const val CHANNEL_LIBRARY_ERROR = "library_errors_channel"
     const val ID_LIBRARY_ERROR = -102
     const val ID_COVER_RECOVERY_PROGRESS = -105
+    const val ID_ACERVO_EXPORT_PROGRESS = -106
+    const val ID_ACERVO_EXPORT_COMPLETE = -107
 
     /**
      * Notification channel and ids used by the downloader.

@@ -95,6 +95,21 @@ class Acervo(id: Long) : BaseTracker(id, "Acervo") {
         return track
     }
 
+    /**
+     * Puts [track] on the shelf with what was read in the app. What the shelf already has is kept:
+     * the chapter only moves forward, and score, dates and pauses stay as they are.
+     */
+    suspend fun export(track: Track, reading: LocalReading?): Track {
+        api.getManga(track)?.let(track::copyFrom) ?: run { track.status = PLAN_TO_READ }
+        track.addLocalReading(reading)
+        val sentStatus = track.status
+        track.copyFrom(api.saveManga(track))
+        // A new manga only gets its chapter count now, so only now it can turn out to be finished.
+        track.addLocalReading(reading)
+        if (track.status != sentStatus) track.copyFrom(api.saveManga(track))
+        return track
+    }
+
     override suspend fun login(username: String, password: String) {
         val key = password.trim()
         val profile = try {

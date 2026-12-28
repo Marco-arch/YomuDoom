@@ -14,6 +14,8 @@ data class CharacterWork(
     val coverUrl: String?,
     val format: String?,
     val confirmed: Boolean,
+    /** How many AniList users have it; 0 when unknown. */
+    val popularity: Long = 0,
 )
 
 /** A character that belongs to one specific [CharacterWork]. */

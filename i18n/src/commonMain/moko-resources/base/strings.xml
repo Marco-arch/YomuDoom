@@ -1156,4 +1156,16 @@
     <string name="acervo_code">Connection code</string>
     <string name="acervo_code_hint">In Acervo, open Profile, tap “Conectar YomuDoom” and paste the code here.</string>
     <string name="acervo_invalid_code">Invalid or disconnected code. Create another one in your Acervo profile.</string>
+    <string name="acervo_export">Send library to Acervo</string>
+    <string name="acervo_export_summary">Adds the manga that are not on your shelf yet, with the chapter you are on</string>
+    <string name="acervo_export_confirm">All library manga not yet connected to Acervo will be added to your shelf, with chapter, status and dates. What is already on the shelf is kept.\n\nManga whose title does not match exactly are left out and listed at the end. A large library can take several minutes.</string>
+    <string name="acervo_export_start">Send</string>
+    <string name="acervo_export_running">Sending library to Acervo</string>
+    <string name="acervo_export_progress">Sending %1$d of %2$d. Tap to stop.</string>
+    <string name="acervo_export_done">Library sent to Acervo</string>
+    <string name="acervo_export_stopped">Sending to Acervo stopped</string>
+    <string name="acervo_export_result">Sent: %1$d. Left out: %2$d.</string>
+    <string name="acervo_export_show_left_out">See left out</string>
+    <string name="acervo_export_no_match">no certain match. Connect it in the manga’s tracking.</string>
+    <string name="acervo_export_no_answer">the service did not answer. Try again later.</string>
 </resources>
