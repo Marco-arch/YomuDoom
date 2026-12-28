@@ -20,7 +20,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.collectAsState
@@ -42,10 +41,13 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import cafe.adriel.voyager.navigator.LocalNavigator
+import cafe.adriel.voyager.navigator.currentOrThrow
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.domain.track.model.AutoTrackState
 import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.presentation.more.settings.Preference
+import eu.kanade.presentation.more.settings.screen.tracking.AcervoExportScreen
 import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
@@ -76,6 +78,7 @@ object SettingsTrackingScreen : SearchableSettings {
     @Composable
     override fun getPreferences(): List<Preference> {
         val context = LocalContext.current
+        val navigator = LocalNavigator.currentOrThrow
         val trackPreferences = remember { Injekt.get<TrackPreferences>() }
         val trackerManager = remember { Injekt.get<TrackerManager>() }
         val sourceManager = remember { Injekt.get<SourceManager>() }
@@ -90,9 +93,6 @@ object SettingsTrackingScreen : SearchableSettings {
                         passwordStringRes = passwordStringRes,
                         onDismissRequest = { dialog = null },
                     )
-                }
-                is AcervoExportDialog -> {
-                    AcervoExportConfirmation(onDismissRequest = { dialog = null })
                 }
                 is LogoutDialog -> {
                     TrackingLogoutDialog(
@@ -183,7 +183,7 @@ object SettingsTrackingScreen : SearchableSettings {
                     ),
                     acervoExportPreference(
                         state = acervoExport,
-                        onStart = { dialog = AcervoExportDialog },
+                        onStart = { navigator.push(AcervoExportScreen()) },
                         onStop = { AcervoExportJob.stop(context) },
                     ).takeIf { acervoConnected },
                     Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.tracking_info)),
@@ -221,31 +221,6 @@ object SettingsTrackingScreen : SearchableSettings {
         },
         onClick = if (state is AcervoExportJob.State.Running) onStop else onStart,
     )
-
-    @Composable
-    private fun AcervoExportConfirmation(onDismissRequest: () -> Unit) {
-        val context = LocalContext.current
-        AlertDialog(
-            onDismissRequest = onDismissRequest,
-            title = { Text(text = stringResource(MR.strings.acervo_export)) },
-            text = { Text(text = stringResource(MR.strings.acervo_export_confirm)) },
-            dismissButton = {
-                TextButton(onClick = onDismissRequest) {
-                    Text(text = stringResource(MR.strings.action_cancel))
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        AcervoExportJob.start(context)
-                        onDismissRequest()
-                    },
-                ) {
-                    Text(text = stringResource(MR.strings.acervo_export_start))
-                }
-            },
-        )
-    }
 
     @Composable
     private fun TrackingLoginDialog(
@@ -424,8 +399,6 @@ private data class LoginDialog(
     val uNameStringRes: StringResource?,
     val passwordStringRes: StringResource = MR.strings.password,
 )
-
-private data object AcervoExportDialog
 
 private data class LogoutDialog(
     val tracker: Tracker,

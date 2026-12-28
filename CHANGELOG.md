@@ -1,5 +1,15 @@
 # YomuDoom Changelog
 
+## 0.21.31
+
+### Português (Brasil)
+
+- O envio ao **Acervo** agora deixa **escolher os mangás**: marque um a um ou selecione todos, com busca e filtro por categoria.
+
+### English
+
+- Sending to **Acervo** now lets you **choose the manga**: tick them one by one or select all, with search and a category filter.
+
 ## 0.21.30
 
 ### Português (Brasil)

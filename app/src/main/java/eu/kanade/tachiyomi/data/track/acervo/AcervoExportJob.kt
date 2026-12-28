@@ -38,6 +38,7 @@ import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.history.interactor.GetHistory
+import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.track.interactor.GetTracks
@@ -46,24 +47,23 @@ import tachiyomi.i18n.MR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import yomudoom.feature.characters.CharacterImageRepository
+import java.io.File
 import java.io.IOException
 import java.time.ZoneOffset
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Sends every library manga that is not tracked in Acervo yet. A manga whose work is not certain is
- * left out and listed at the end. Running it again continues from what is missing.
+ * Sends the chosen library manga to Acervo. A manga whose work is not certain is left out and listed
+ * at the end. If the system restarts it, it continues from what is missing.
  */
 class AcervoExportJob(private val context: Context, workerParams: WorkerParameters) :
     CoroutineWorker(context, workerParams) {
 
     private val acervo = Injekt.get<TrackerManager>().acervo
-    private val getLibraryManga: GetLibraryManga = Injekt.get()
     private val getTracks: GetTracks = Injekt.get()
     private val getChapters: GetChaptersByMangaId = Injekt.get()
     private val getHistory: GetHistory = Injekt.get()
     private val insertTrack: InsertTrack = Injekt.get()
-    private val nsfwContentFilter: NsfwContentFilter = Injekt.get()
     private val hideContent = Injekt.get<SecurityPreferences>().hideNotificationContent.get()
     private val works = CharacterImageRepository(unattended = true)
 
@@ -88,11 +88,8 @@ class AcervoExportJob(private val context: Context, workerParams: WorkerParamete
     }
 
     private suspend fun exportLibrary() {
-        val queue = getLibraryManga.await()
-            .map { it.manga }
-            .distinctBy { it.id }
-            .filter { nsfwContentFilter.isMangaAllowed(it) }
-            .filter { manga -> getTracks.await(manga.id).none { it.trackerId == acervo.id } }
+        val chosen = chosenFile(context).readLines().mapNotNull { it.toLongOrNull() }.toSet()
+        val queue = pendingManga().map { it.manga }.filter { it.id in chosen }
         var failuresInARow = 0
 
         queue.forEachIndexed { index, manga ->
@@ -236,7 +233,22 @@ class AcervoExportJob(private val context: Context, workerParams: WorkerParamete
         private const val MAX_FAILURES_IN_A_ROW = 3
         private val RETRY_WAITS = listOf(15.seconds, 45.seconds)
 
-        fun start(context: Context) {
+        /** Library manga that are not tracked in Acervo yet. */
+        suspend fun pendingManga(): List<LibraryManga> {
+            val nsfwContentFilter = Injekt.get<NsfwContentFilter>()
+            val getTracks = Injekt.get<GetTracks>()
+            val acervoId = Injekt.get<TrackerManager>().acervo.id
+            return Injekt.get<GetLibraryManga>().await()
+                .distinctBy { it.id }
+                .filter { nsfwContentFilter.isMangaAllowed(it.manga) }
+                .filter { item -> getTracks.await(item.id).none { it.trackerId == acervoId } }
+        }
+
+        // The ids of a large library do not fit in the input data of a worker.
+        private fun chosenFile(context: Context) = File(context.filesDir, "acervo_export_queue")
+
+        fun start(context: Context, mangaIds: Collection<Long>) {
+            chosenFile(context).writeText(mangaIds.joinToString("\n"))
             val request = OneTimeWorkRequestBuilder<AcervoExportJob>().addTag(TAG).build()
             context.workManager.enqueueUniqueWork(TAG, ExistingWorkPolicy.KEEP, request)
         }
