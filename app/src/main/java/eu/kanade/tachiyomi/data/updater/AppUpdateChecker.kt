@@ -12,6 +12,11 @@ class AppUpdateChecker {
 
     private val getApplicationRelease: GetApplicationRelease by injectLazy()
 
+    fun muteToday(context: Context) {
+        getApplicationRelease.muteToday()
+        AppUpdateNotifier(context).cancel()
+    }
+
     suspend fun checkForUpdate(context: Context, forceCheck: Boolean = false): GetApplicationRelease.Result {
         // Disable app update checks for older Android versions that we're going to drop support for
         // if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {

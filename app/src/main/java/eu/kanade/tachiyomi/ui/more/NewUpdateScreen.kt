@@ -12,6 +12,7 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.more.NewUpdateScreen
 import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.data.updater.AppUpdateChecker
 import eu.kanade.tachiyomi.data.updater.AppUpdateDownloadJob
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.toast
@@ -23,6 +24,7 @@ class NewUpdateScreen(
     private val releaseLink: String,
     private val downloadLink: String,
     private val preview: Boolean = false,
+    private val canMute: Boolean = false,
 ) : Screen() {
 
     @Composable
@@ -45,6 +47,11 @@ class NewUpdateScreen(
             navigator.pop()
         }
 
+        fun muteToday() {
+            AppUpdateChecker().muteToday(context)
+            navigator.pop()
+        }
+
         val notificationPermissionLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.RequestPermission(),
             onResult = { startDownload() },
@@ -55,6 +62,7 @@ class NewUpdateScreen(
             changelogInfo = changelogInfoNoChecksum,
             onOpenInBrowser = { context.openInBrowser(releaseLink) },
             onRejectUpdate = navigator::pop,
+            onMuteToday = if (canMute) ::muteToday else null,
             onAcceptUpdate = {
                 val needsNotificationPermission = !preview &&
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

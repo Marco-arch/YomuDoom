@@ -1,5 +1,23 @@
 # YomuDoom Changelog
 
+## 0.21.32
+
+### Português (Brasil)
+
+- O envio ao **Acervo** agora mostra o andamento e termina com um **relatório**: o que foi enviado, o que já estava lá e o que falhou, com o motivo.
+  - Obras que ficaram de fora podem ser procuradas à mão ou enviadas só com o título, direto do relatório.
+  - Manhuas e manhwas com nome traduzido são encontrados com mais facilidade.
+  - Sem internet, o envio avisa na hora em vez de ficar esperando.
+- O aviso de **nova versão** aparece sempre que o aplicativo é aberto e ganhou o botão **Não mostrar mais hoje**.
+
+### English
+
+- Sending to **Acervo** now shows its progress and ends with a **report**: what was sent, what was already there and what failed, with the reason.
+  - Works left out can be searched by hand or sent with just the title, right from the report.
+  - Manhua and manhwa with translated names are found more easily.
+  - Without a connection, it says so right away instead of waiting.
+- The **new version** notice shows every time the app is opened and gained a **Don't show again today** button.
+
 ## 0.21.31
 
 ### Português (Brasil)

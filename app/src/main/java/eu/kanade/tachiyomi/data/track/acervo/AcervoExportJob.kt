@@ -8,7 +8,6 @@ import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import eu.kanade.domain.source.service.NsfwContentFilter
@@ -24,17 +23,23 @@ import eu.kanade.tachiyomi.util.lang.convertEpochMillisZone
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.createFileInCacheDir
+import eu.kanade.tachiyomi.util.system.isOnline
 import eu.kanade.tachiyomi.util.system.notificationBuilder
 import eu.kanade.tachiyomi.util.system.notify
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
+import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.history.interactor.GetHistory
@@ -54,7 +59,7 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * Sends the chosen library manga to Acervo. A manga whose work is not certain is left out and listed
- * at the end. If the system restarts it, it continues from what is missing.
+ * at the end, where the user can point to the work. If the system restarts it, it continues from what is missing.
  */
 class AcervoExportJob(private val context: Context, workerParams: WorkerParameters) :
     CoroutineWorker(context, workerParams) {
@@ -67,42 +72,44 @@ class AcervoExportJob(private val context: Context, workerParams: WorkerParamete
     private val hideContent = Injekt.get<SecurityPreferences>().hideNotificationContent.get()
     private val works = CharacterImageRepository(unattended = true)
 
-    private val leftOut = mutableListOf<String>()
+    private val leftOut = mutableListOf<LeftOut>()
     private var sent = 0
 
     override suspend fun doWork(): Result {
         setForegroundSafely()
         return try {
             withIOContext { exportLibrary() }
-            showResult(context.stringResource(MR.strings.acervo_export_done))
-            Result.success(workDataOf(KEY_SENT to sent, KEY_LEFT_OUT to leftOut.size))
+            finish(context.stringResource(MR.strings.acervo_export_done))
+            Result.success()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
-            showResult(context.stringResource(MR.strings.acervo_export_stopped), reasonOf(e))
-            Result.failure(workDataOf(KEY_SENT to sent, KEY_LEFT_OUT to leftOut.size))
+            finish(context.stringResource(MR.strings.acervo_export_stopped), reasonOf(e))
+            Result.failure()
         } finally {
             context.cancelNotification(Notifications.ID_ACERVO_EXPORT_PROGRESS)
         }
     }
 
     private suspend fun exportLibrary() {
-        val chosen = chosenFile(context).readLines().mapNotNull { it.toLongOrNull() }.toSet()
+        if (!context.isOnline()) throw Exception(context.stringResource(MR.strings.exception_offline))
+        val chosen = Json.decodeFromString<List<Choice>>(queueFile(context).readText()).associateBy { it.mangaId }
         val queue = pendingManga().map { it.manga }.filter { it.id in chosen }
         var failuresInARow = 0
 
         queue.forEachIndexed { index, manga ->
-            setProgress(workDataOf(KEY_DONE to index, KEY_TOTAL to queue.size))
+            setProgress(workDataOf(KEY_DONE to index, KEY_TOTAL to queue.size, KEY_TITLE to manga.title.take(200)))
             context.notify(
                 Notifications.ID_ACERVO_EXPORT_PROGRESS,
                 progressNotification(index, queue.size, manga.title).build(),
             )
             try {
-                if (retrying { export(manga) }) {
+                if (retrying { export(manga, chosen.getValue(manga.id)) }) {
                     sent++
                 } else {
-                    leftOut += "${manga.title}: ${context.stringResource(MR.strings.acervo_export_no_match)}"
+                    val reason = context.stringResource(MR.strings.acervo_export_no_match)
+                    leftOut += LeftOut(manga.id, manga.title, reason, unknownWork = true)
                 }
                 failuresInARow = 0
             } catch (e: CancellationException) {
@@ -111,34 +118,49 @@ class AcervoExportJob(private val context: Context, workerParams: WorkerParamete
                 // The code was replaced or the service is out: the next ones would fail the same way.
                 if (e is HttpException && e.code == 401) throw e
                 logcat(LogPriority.WARN, e) { "Could not export manga ${manga.id} to Acervo" }
-                leftOut += "${manga.title}: ${reasonOf(e)}"
+                leftOut += LeftOut(manga.id, manga.title, reasonOf(e))
                 if (++failuresInARow == MAX_FAILURES_IN_A_ROW) throw e
             }
         }
     }
 
     /** False when the work is not certain or Acervo does not have it. */
-    private suspend fun export(manga: Manga): Boolean {
-        val anilistId = getTracks.await(manga.id)
-            .firstOrNull { it.trackerId == TrackerManager.ANILIST && it.remoteId > 0 }
-            ?.remoteId
-            ?: works.findExactWork(manga.id, manga.title, manga.description)?.anilistId
-            ?: return false
+    private suspend fun export(manga: Manga, choice: Choice): Boolean {
+        val workId = when {
+            choice.titleOnly -> AcervoApi.titleOnlyId(manga.title)
+            else -> choice.workId ?: findWork(manga) ?: return false
+        }
 
         val track = Track.create(acervo.id).apply {
             manga_id = manga.id
-            remote_id = anilistId
+            remote_id = workId
             title = manga.title
             tracking_url = AcervoApi.SHELF_URL
         }
         try {
-            acervo.export(track, readingOf(manga))
+            acervo.export(track, readingOf(manga), manga.author)
         } catch (e: HttpException) {
             if (e.code == 404) return false
             throw e
         }
         insertTrack.await(track.toDomainTrack(idRequired = false)!!)
         return true
+    }
+
+    /** Acervo also searches a catalog with the Korean and Chinese works that AniList does not have. */
+    private suspend fun findWork(manga: Manga): Long? {
+        getTracks.await(manga.id)
+            .firstOrNull { it.trackerId == TrackerManager.ANILIST && it.remoteId > 0 }
+            ?.let { return it.remoteId }
+        val failure = try {
+            works.findExactWork(manga.id, manga.title, manga.description)?.let { return it.anilistId }
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            e
+        }
+        return acervo.findExact(manga.title) ?: failure?.let { throw it }
     }
 
     private suspend fun readingOf(manga: Manga): LocalReading? {
@@ -195,7 +217,23 @@ class AcervoExportJob(private val context: Context, workerParams: WorkerParamete
             )
         }
 
-    private fun showResult(title: String, reason: String? = null) {
+    private suspend fun finish(title: String, reason: String? = null) {
+        val before = readReport(context)
+        val retried = leftOut.map { it.mangaId }.toSet()
+        val stillPending = before?.leftOut.orEmpty().filter { it.mangaId !in retried }
+            .takeIf { it.isNotEmpty() }
+            ?.let { list -> pendingManga().map { it.id }.toSet().let { pending -> list.filter { it.mangaId in pending } } }
+        saveReport(context, Report((before?.sent ?: 0) + sent, stillPending.orEmpty() + leftOut, reason))
+        withUIContext {
+            context.toast(
+                listOfNotNull(title, context.stringResource(MR.strings.acervo_export_result, sent, leftOut.size))
+                    .joinToString("\n"),
+            )
+        }
+        showResult(title, reason)
+    }
+
+    private fun showResult(title: String, reason: String?) {
         val summary = context.stringResource(MR.strings.acervo_export_result, sent, leftOut.size)
         val text = listOfNotNull(reason, summary).joinToString("\n")
         val notification = context.notificationBuilder(Notifications.CHANNEL_COMMON) {
@@ -206,7 +244,7 @@ class AcervoExportJob(private val context: Context, workerParams: WorkerParamete
             setAutoCancel(true)
             if (leftOut.isNotEmpty()) {
                 val file = context.createFileInCacheDir("yomudoom_acervo_export.txt")
-                file.writeText(leftOut.joinToString("\n"))
+                file.writeText(leftOut.joinToString("\n") { "${it.title}: ${it.reason}" })
                 val openList = NotificationReceiver.openErrorLogPendingActivity(context, file.getUriCompat(context))
                 setContentIntent(openList)
                 addAction(
@@ -220,16 +258,31 @@ class AcervoExportJob(private val context: Context, workerParams: WorkerParamete
     }
 
     sealed interface State {
-        data class Running(val done: Int, val total: Int) : State
-        data class Finished(val sent: Int, val leftOut: Int) : State
+        data class Running(val done: Int, val total: Int, val title: String) : State
+        data class Finished(val report: Report) : State
     }
+
+    /** What to send. Without a [workId], the job looks for the work itself. */
+    @Serializable
+    data class Choice(val mangaId: Long, val workId: Long? = null, val titleOnly: Boolean = false)
+
+    @Serializable
+    data class LeftOut(
+        val mangaId: Long,
+        val title: String,
+        val reason: String,
+        val unknownWork: Boolean = false,
+    )
+
+    /** [error] is why it stopped before the end. */
+    @Serializable
+    data class Report(val sent: Int, val leftOut: List<LeftOut>, val error: String? = null)
 
     companion object {
         private const val TAG = "AcervoExport"
         private const val KEY_DONE = "done"
         private const val KEY_TOTAL = "total"
-        private const val KEY_SENT = "sent"
-        private const val KEY_LEFT_OUT = "left_out"
+        private const val KEY_TITLE = "title"
         private const val MAX_FAILURES_IN_A_ROW = 3
         private val RETRY_WAITS = listOf(15.seconds, 45.seconds)
 
@@ -245,10 +298,32 @@ class AcervoExportJob(private val context: Context, workerParams: WorkerParamete
         }
 
         // The ids of a large library do not fit in the input data of a worker.
-        private fun chosenFile(context: Context) = File(context.filesDir, "acervo_export_queue")
+        private fun queueFile(context: Context) = File(context.filesDir, "acervo_export_queue")
 
-        fun start(context: Context, mangaIds: Collection<Long>) {
-            chosenFile(context).writeText(mangaIds.joinToString("\n"))
+        private fun reportFile(context: Context) = File(context.filesDir, "acervo_export_report")
+
+        private val report = MutableStateFlow<Report?>(null)
+
+        /** Kept in a file: the user may only come back after the app was closed. */
+        private fun readReport(context: Context): Report? = report.value
+            ?: runCatching { Json.decodeFromString<Report>(reportFile(context).readText()) }.getOrNull()
+                .also { report.value = it }
+
+        private fun saveReport(context: Context, value: Report) {
+            reportFile(context).writeText(Json.encodeToString(value))
+            report.value = value
+        }
+
+        /** The user has seen the result. */
+        fun clearReport(context: Context) {
+            reportFile(context).delete()
+            report.value = null
+        }
+
+        /** With [isFollowUp], the result adds to the one on screen. */
+        fun start(context: Context, choices: List<Choice>, isFollowUp: Boolean = false) {
+            if (!isFollowUp) clearReport(context)
+            queueFile(context).writeText(Json.encodeToString(choices))
             val request = OneTimeWorkRequestBuilder<AcervoExportJob>().addTag(TAG).build()
             context.workManager.enqueueUniqueWork(TAG, ExistingWorkPolicy.KEEP, request)
         }
@@ -257,16 +332,21 @@ class AcervoExportJob(private val context: Context, workerParams: WorkerParamete
             context.workManager.cancelUniqueWork(TAG)
         }
 
-        /** Null when it never ran or was cancelled. */
-        fun stateFlow(context: Context): Flow<State?> =
-            context.workManager.getWorkInfosForUniqueWorkFlow(TAG).map { infos ->
-                val info = infos.firstOrNull() ?: return@map null
-                when (info.state) {
-                    WorkInfo.State.CANCELLED -> null
-                    WorkInfo.State.SUCCEEDED, WorkInfo.State.FAILED ->
-                        State.Finished(info.outputData.getInt(KEY_SENT, 0), info.outputData.getInt(KEY_LEFT_OUT, 0))
-                    else -> State.Running(info.progress.getInt(KEY_DONE, 0), info.progress.getInt(KEY_TOTAL, 0))
+        /** Null when there is nothing running and no result to show. */
+        fun stateFlow(context: Context): Flow<State?> {
+            readReport(context)
+            return combine(context.workManager.getWorkInfosForUniqueWorkFlow(TAG), report) { infos, report ->
+                val info = infos.firstOrNull()
+                if (info == null || info.state.isFinished) {
+                    report?.let(State::Finished)
+                } else {
+                    State.Running(
+                        info.progress.getInt(KEY_DONE, 0),
+                        info.progress.getInt(KEY_TOTAL, 0),
+                        info.progress.getString(KEY_TITLE).orEmpty(),
+                    )
                 }
             }
+        }
     }
 }

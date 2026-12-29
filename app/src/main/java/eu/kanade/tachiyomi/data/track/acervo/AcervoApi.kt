@@ -4,6 +4,7 @@ import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.acervo.dto.AcervoManga
 import eu.kanade.tachiyomi.data.track.acervo.dto.AcervoProfile
 import eu.kanade.tachiyomi.data.track.acervo.dto.AcervoSearch
+import eu.kanade.tachiyomi.data.track.acervo.dto.AcervoSearchItem
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.HttpException
@@ -41,7 +42,12 @@ class AcervoApi(
         }
     }
 
-    suspend fun search(query: String): List<TrackSearch> = withIOContext {
+    suspend fun search(query: String): List<TrackSearch> = lookUp(query).results.map(::toTrackSearch)
+
+    /** The Acervo id of the work called [title], or null when more than one could be it. */
+    suspend fun findExact(title: String): Long? = lookUp(title).exact?.id
+
+    private suspend fun lookUp(query: String): AcervoSearch = withIOContext {
         val url = "$API_URL/manga".toHttpUrl().newBuilder()
             .addQueryParameter("q", query)
             .build()
@@ -49,20 +55,18 @@ class AcervoApi(
             client.newCall(GET(url))
                 .awaitSuccess()
                 .parseAs<AcervoSearch>()
-                .results
-                .map {
-                    TrackSearch.create(trackId).apply {
-                        remote_id = it.id
-                        title = it.title
-                        total_chapters = it.chaptersCount ?: 0
-                        cover_url = it.coverUrl.orEmpty()
-                        summary = it.synopsis.orEmpty()
-                        authors = it.authors
-                        start_date = it.publishedYear?.toString().orEmpty()
-                        tracking_url = SHELF_URL
-                    }
-                }
         }
+    }
+
+    private fun toTrackSearch(item: AcervoSearchItem) = TrackSearch.create(trackId).apply {
+        remote_id = item.id
+        title = item.title
+        total_chapters = item.chaptersCount ?: 0
+        cover_url = item.coverUrl.orEmpty()
+        summary = item.synopsis.orEmpty()
+        authors = item.authors
+        start_date = item.publishedYear?.toString().orEmpty()
+        tracking_url = SHELF_URL
     }
 
     /** The shelf entry, or null when the manga is not on the shelf yet. */
@@ -79,13 +83,17 @@ class AcervoApi(
     }
 
     /** Saves the progress and returns the shelf entry. Acervo adds the manga to the shelf when it is new. */
-    suspend fun saveManga(track: Track): AcervoManga = withIOContext {
+    suspend fun saveManga(track: Track, author: String? = null): AcervoManga = withIOContext {
         val body = buildJsonObject {
             put("status", track.toAcervoStatus())
             put("chapters_read", track.last_chapter_read)
             put("rating", track.score.toInt())
             put("started_at", track.started_reading_date.toIsoDate())
             put("finished_at", track.finished_reading_date.toIsoDate())
+            if (track.remote_id >= TITLE_ONLY_ID) {
+                put("title", track.title)
+                put("author", author)
+            }
         }
         with(json) {
             client.newCall(
@@ -107,6 +115,18 @@ class AcervoApi(
         private const val BASE_URL = "https://acervo-gilt.vercel.app"
         private const val API_URL = "$BASE_URL/api/app"
         const val SHELF_URL = "$BASE_URL/estante"
+
+        /** From here on, the id stands for a title that no catalog has. */
+        private const val TITLE_ONLY_ID = 2_000_000_000_000L
+        private const val TITLE_ONLY_COUNT = 1_000_000_000_000UL
+
+        /** Always the same id for the same title, so sending it again does not add a second volume. */
+        internal fun titleOnlyId(title: String): Long {
+            val hash = title.trim().lowercase().encodeToByteArray().fold(0xcbf29ce484222325UL) { hash, byte ->
+                (hash xor byte.toUByte().toULong()) * 0x100000001b3UL
+            }
+            return TITLE_ONLY_ID + (hash % TITLE_ONLY_COUNT).toLong()
+        }
     }
 }
 

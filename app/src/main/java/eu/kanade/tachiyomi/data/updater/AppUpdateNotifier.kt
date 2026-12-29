@@ -57,6 +57,8 @@ internal class AppUpdateNotifier(private val context: Context) {
             setContentText(release.version)
             setSmallIcon(android.R.drawable.stat_sys_download_done)
             setContentIntent(updateIntent)
+            // It is offered again every time the app opens
+            setOnlyAlertOnce(true)
 
             clearActions()
             addAction(

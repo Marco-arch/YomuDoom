@@ -183,8 +183,7 @@ object SettingsTrackingScreen : SearchableSettings {
                     ),
                     acervoExportPreference(
                         state = acervoExport,
-                        onStart = { navigator.push(AcervoExportScreen()) },
-                        onStop = { AcervoExportJob.stop(context) },
+                        onClick = { navigator.push(AcervoExportScreen()) },
                     ).takeIf { acervoConnected },
                     Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.tracking_info)),
                 ),
@@ -208,18 +207,17 @@ object SettingsTrackingScreen : SearchableSettings {
     @Composable
     private fun acervoExportPreference(
         state: AcervoExportJob.State?,
-        onStart: () -> Unit,
-        onStop: () -> Unit,
+        onClick: () -> Unit,
     ) = Preference.PreferenceItem.TextPreference(
         title = stringResource(MR.strings.acervo_export),
         subtitle = when (state) {
             is AcervoExportJob.State.Running ->
-                stringResource(MR.strings.acervo_export_progress, state.done, state.total)
+                stringResource(MR.strings.acervo_export_progress, state.done + 1, state.total)
             is AcervoExportJob.State.Finished ->
-                stringResource(MR.strings.acervo_export_result, state.sent, state.leftOut)
+                stringResource(MR.strings.acervo_export_result, state.report.sent, state.report.leftOut.size)
             null -> stringResource(MR.strings.acervo_export_summary)
         },
-        onClick = if (state is AcervoExportJob.State.Running) onStop else onStart,
+        onClick = onClick,
     )
 
     @Composable

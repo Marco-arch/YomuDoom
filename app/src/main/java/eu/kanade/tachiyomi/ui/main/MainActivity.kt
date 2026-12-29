@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -44,8 +45,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,7 +63,10 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.util.Consumer
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import androidx.interpolator.view.animation.LinearOutSlowInInterpolator
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.NavigatorDisposeBehavior
@@ -306,9 +312,15 @@ class MainActivity : BaseActivity() {
         val context = LocalContext.current
         val navigator = LocalNavigator.currentOrThrow
 
-        // App updates
+        // App updates: offered every time the app is opened, also when it was only in the background
+        var lastUpdateCheck by rememberSaveable { mutableLongStateOf(-UPDATE_CHECK_INTERVAL) }
         LaunchedEffect(Unit) {
-            if (updaterEnabled) {
+            if (!updaterEnabled) return@LaunchedEffect
+            ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastUpdateCheck < UPDATE_CHECK_INTERVAL || navigator.lastItem is NewUpdateScreen) {
+                    return@repeatOnLifecycle
+                }
                 try {
                     val result = AppUpdateChecker().checkForUpdate(context)
                     if (result is GetApplicationRelease.Result.NewUpdate) {
@@ -317,9 +329,11 @@ class MainActivity : BaseActivity() {
                             changelogInfo = result.release.info,
                             releaseLink = result.release.releaseLink,
                             downloadLink = result.release.downloadLink,
+                            canMute = true,
                         )
                         navigator.push(updateScreen)
                     }
+                    lastUpdateCheck = now
                 } catch (e: Exception) {
                     logcat(LogPriority.ERROR, e)
                 }
@@ -568,5 +582,9 @@ class MainActivity : BaseActivity() {
 }
 
 // Splash screen
+
+// Coming back sooner than this is still the same visit
+private const val UPDATE_CHECK_INTERVAL = 5 * 60_000L
+
 private const val SPLASH_MIN_DURATION = 250 // ms
 private const val SPLASH_EXIT_ANIM_DURATION = 400L // ms

@@ -11,6 +11,8 @@ data class AcervoProfile(
 @Serializable
 data class AcervoSearch(
     val results: List<AcervoSearchItem>,
+    /** The work itself, when the name leaves no doubt. */
+    val exact: AcervoSearchItem? = null,
 )
 
 @Serializable

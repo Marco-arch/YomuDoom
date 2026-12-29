@@ -1006,6 +1006,7 @@
     <!--UpdateCheck-->
     <string name="update_check_confirm">Download</string>
     <string name="update_check_open">Open on GitHub</string>
+    <string name="update_check_not_today">Don’t show again today</string>
     <!-- reserved for future use -->
     <string name="update_check_eol">This Android version is no longer supported</string>
     <string name="update_check_no_new_updates">No new updates available</string>
@@ -1158,16 +1159,24 @@
     <string name="acervo_invalid_code">Invalid or disconnected code. Create another one in your Acervo profile.</string>
     <string name="acervo_export">Send manga to Acervo</string>
     <string name="acervo_export_summary">Choose which manga go to your shelf, with the chapter you are on</string>
-    <string name="acervo_export_info">Choose what goes to your shelf, with chapter, status and dates. What is already there is kept. Manga without a certain match are left out and listed at the end.</string>
+    <string name="acervo_export_info">Choose what goes to your shelf, with chapter, status and dates. What is already there is kept. If a work is not found, you can point to it at the end.</string>
     <string name="acervo_export_start">Send (%1$d)</string>
     <string name="acervo_export_running">Sending manga to Acervo</string>
-    <string name="acervo_export_progress">Sending %1$d of %2$d. Tap to stop.</string>
+    <string name="acervo_export_progress">Sending %1$d of %2$d</string>
     <string name="acervo_export_done">Manga sent to Acervo</string>
     <string name="acervo_export_stopped">Sending to Acervo stopped</string>
     <string name="acervo_export_result">Sent: %1$d. Left out: %2$d.</string>
     <string name="acervo_export_show_left_out">See left out</string>
-    <string name="acervo_export_no_match">no certain match. Connect it in the manga’s tracking.</string>
-    <string name="acervo_export_no_answer">the service did not answer. Try again later.</string>
+    <string name="acervo_export_no_match">No certain match</string>
+    <string name="acervo_export_no_answer">The service did not answer</string>
     <string name="acervo_export_nothing_pending">Every manga in your library is already connected to Acervo</string>
     <string name="acervo_export_read_count">%1$d of %2$d chapters read</string>
+    <string name="acervo_export_running_hint">You can leave this screen. The result stays here and also comes as a notification.</string>
+    <string name="acervo_export_none_sent">Nothing was sent to Acervo</string>
+    <string name="acervo_export_unknown_info">For the ones left out, choose the work in the search, or send just the title and author: they go to the shelf without cover and synopsis.</string>
+    <string name="acervo_export_pick">Choose the work</string>
+    <string name="acervo_export_title_only">Send title only</string>
+    <string name="acervo_export_all_title_only">Send all with title only (%1$d)</string>
+    <string name="acervo_export_retry">Try again (%1$d)</string>
+    <string name="acervo_export_finish">Done</string>
 </resources>

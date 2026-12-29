@@ -4,33 +4,48 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FlipToBack
 import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
 import cafe.adriel.voyager.navigator.LocalNavigator
+import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.category.visualName
 import eu.kanade.presentation.components.AppBar
@@ -65,6 +80,16 @@ class AcervoExportScreen : Screen() {
         val navigator = LocalNavigator.currentOrThrow
         val model = rememberScreenModel { AcervoExportScreenModel() }
         val state by model.state.collectAsState()
+        val export by remember { AcervoExportJob.stateFlow(context) }.collectAsState(null)
+
+        // Coming back to the choice, what was sent is no longer pending
+        LaunchedEffect(export == null) {
+            if (export == null) model.load()
+        }
+        export?.let {
+            ExportStatus(it, navigator)
+            return
+        }
 
         val s = when (val current = state) {
             AcervoExportScreenModel.State.Loading -> {
@@ -116,8 +141,7 @@ class AcervoExportScreen : Screen() {
                 actionLabel = stringResource(MR.strings.acervo_export_start, s.selection.size),
                 actionEnabled = s.selection.isNotEmpty(),
                 onClickAction = {
-                    AcervoExportJob.start(context, s.selection)
-                    navigator.pop()
+                    AcervoExportJob.start(context, s.selection.map { AcervoExportJob.Choice(it) })
                 },
             ) {
                 item(key = "info") {
@@ -149,6 +173,166 @@ class AcervoExportScreen : Screen() {
                             text = stringResource(MR.strings.no_results_found),
                             modifier = Modifier.padding(MaterialTheme.padding.medium),
                         )
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun ExportStatus(export: AcervoExportJob.State, navigator: Navigator) {
+        val context = LocalContext.current
+        Scaffold(
+            topBar = { scrollBehavior ->
+                AppBar(
+                    title = stringResource(MR.strings.acervo_export),
+                    navigateUp = navigator::pop,
+                    scrollBehavior = scrollBehavior,
+                )
+            },
+        ) { contentPadding ->
+            when (export) {
+                is AcervoExportJob.State.Running -> ExportProgress(
+                    state = export,
+                    onStop = { AcervoExportJob.stop(context) },
+                    modifier = Modifier.padding(contentPadding),
+                )
+                is AcervoExportJob.State.Finished -> ExportReport(
+                    report = export.report,
+                    contentPadding = contentPadding,
+                    onPickWork = { navigator.push(AcervoWorkScreen(it.mangaId, it.title)) },
+                    onSend = { AcervoExportJob.start(context, it, isFollowUp = true) },
+                    onFinish = { AcervoExportJob.clearReport(context) },
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun ExportProgress(state: AcervoExportJob.State.Running, onStop: () -> Unit, modifier: Modifier) {
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(MaterialTheme.padding.large),
+            verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.medium, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = stringResource(MR.strings.acervo_export_running),
+                style = MaterialTheme.typography.titleLarge,
+                textAlign = TextAlign.Center,
+            )
+            if (state.total > 0) {
+                LinearProgressIndicator(
+                    progress = { state.done / state.total.toFloat() },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(text = stringResource(MR.strings.acervo_export_progress, state.done + 1, state.total))
+                Text(
+                    text = state.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+            Text(
+                text = stringResource(MR.strings.acervo_export_running_hint),
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
+            )
+            OutlinedButton(onClick = onStop) {
+                Text(text = stringResource(MR.strings.action_cancel))
+            }
+        }
+    }
+
+    @Composable
+    private fun ExportReport(
+        report: AcervoExportJob.Report,
+        contentPadding: PaddingValues,
+        onPickWork: (AcervoExportJob.LeftOut) -> Unit,
+        onSend: (List<AcervoExportJob.Choice>) -> Unit,
+        onFinish: () -> Unit,
+    ) {
+        val (unknown, failed) = report.leftOut.partition { it.unknownWork }
+        LazyColumnWithAction(
+            contentPadding = contentPadding,
+            actionLabel = stringResource(MR.strings.acervo_export_finish),
+            onClickAction = onFinish,
+        ) {
+            item(key = "summary") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(MaterialTheme.padding.medium),
+                    verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
+                ) {
+                    val isClean = report.error == null && report.leftOut.isEmpty()
+                    Icon(
+                        imageVector = if (isClean) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
+                        contentDescription = null,
+                        tint = if (isClean) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(40.dp),
+                    )
+                    Text(
+                        text = stringResource(
+                            when {
+                                report.error != null -> MR.strings.acervo_export_stopped
+                                report.sent == 0 -> MR.strings.acervo_export_none_sent
+                                else -> MR.strings.acervo_export_done
+                            },
+                        ),
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    report.error?.let { Text(text = it, color = MaterialTheme.colorScheme.error) }
+                    Text(text = stringResource(MR.strings.acervo_export_result, report.sent, report.leftOut.size))
+                    if (unknown.isNotEmpty()) {
+                        Text(
+                            text = stringResource(MR.strings.acervo_export_unknown_info),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    if (failed.isNotEmpty()) {
+                        Button(onClick = { onSend(failed.map { AcervoExportJob.Choice(it.mangaId) }) }) {
+                            Text(text = stringResource(MR.strings.acervo_export_retry, failed.size))
+                        }
+                    }
+                    if (unknown.size > 1) {
+                        OutlinedButton(
+                            onClick = { onSend(unknown.map { AcervoExportJob.Choice(it.mangaId, titleOnly = true) }) },
+                        ) {
+                            Text(text = stringResource(MR.strings.acervo_export_all_title_only, unknown.size))
+                        }
+                    }
+                }
+            }
+            items(report.leftOut, key = { it.mangaId }) { item ->
+                Column(
+                    modifier = Modifier.padding(
+                        horizontal = MaterialTheme.padding.medium,
+                        vertical = MaterialTheme.padding.small,
+                    ),
+                ) {
+                    Text(text = item.title, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        text = item.reason,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (item.unknownWork) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small)) {
+                            TextButton(onClick = { onPickWork(item) }) {
+                                Text(text = stringResource(MR.strings.acervo_export_pick))
+                            }
+                            TextButton(
+                                onClick = { onSend(listOf(AcervoExportJob.Choice(item.mangaId, titleOnly = true))) },
+                            ) {
+                                Text(text = stringResource(MR.strings.acervo_export_title_only))
+                            }
+                        }
                     }
                 }
             }
@@ -213,7 +397,7 @@ class AcervoExportScreen : Screen() {
 
 private class AcervoExportScreenModel : StateScreenModel<AcervoExportScreenModel.State>(State.Loading) {
 
-    init {
+    fun load() {
         screenModelScope.launchIO {
             val items = AcervoExportJob.pendingManga().sortedBy { it.manga.title.lowercase() }
             val used = items.flatMap { it.categoryIds }.toSet()

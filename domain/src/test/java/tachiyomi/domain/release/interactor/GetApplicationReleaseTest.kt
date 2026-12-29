@@ -12,7 +12,7 @@ import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.release.model.Release
 import tachiyomi.domain.release.service.ReleaseService
-import java.time.Instant
+import java.time.LocalDate
 
 class GetApplicationReleaseTest {
 
@@ -116,8 +116,8 @@ class GetApplicationReleaseTest {
     }
 
     @Test
-    fun `When now is before one day expect no new update`() = runTest {
-        every { preference.get() } returns Instant.now().toEpochMilli()
+    fun `When muted today expect no check`() = runTest {
+        every { preference.get() } returns LocalDate.now().toEpochDay()
         every { preference.set(any()) }.answers { }
 
         val release = Release(
@@ -144,8 +144,8 @@ class GetApplicationReleaseTest {
     }
 
     @Test
-    fun `When check is forced expect throttle to be bypassed`() = runTest {
-        every { preference.get() } returns Instant.now().toEpochMilli()
+    fun `When check is forced expect mute to be bypassed`() = runTest {
+        every { preference.get() } returns LocalDate.now().toEpochDay()
         every { preference.set(any()) }.answers { }
 
         val release = Release(
@@ -169,5 +169,35 @@ class GetApplicationReleaseTest {
 
         coVerify(exactly = 1) { releaseService.latest(any()) }
         (result as GetApplicationRelease.Result.NewUpdate).release shouldBe release
+    }
+
+    @Test
+    fun `When muted yesterday expect new update`() = runTest {
+        every { preference.get() } returns LocalDate.now().toEpochDay() - 1
+
+        offers(installed = "0.21.31", latest = "v0.21.32") shouldBe true
+    }
+
+    @Test
+    fun `Versions are compared from left to right`() = runTest {
+        every { preference.get() } returns 0
+
+        offers(installed = "0.21.31", latest = "v0.22.0") shouldBe true
+        offers(installed = "0.22.0", latest = "v0.21.31") shouldBe false
+        offers(installed = "0.21.31", latest = "v0.21.31") shouldBe false
+        offers(installed = "0.21", latest = "v0.21.1") shouldBe true
+    }
+
+    private suspend fun offers(installed: String, latest: String): Boolean {
+        coEvery { releaseService.latest(any()) } returns Release(latest, "info", "link", "link.apk")
+        return getApplicationRelease.await(
+            GetApplicationRelease.Arguments(
+                isFoss = false,
+                isPreview = false,
+                commitCount = 0,
+                versionName = installed,
+                repository = "test",
+            ),
+        ) is GetApplicationRelease.Result.NewUpdate
     }
 }

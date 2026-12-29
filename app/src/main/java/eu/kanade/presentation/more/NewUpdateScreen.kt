@@ -30,6 +30,7 @@ fun NewUpdateScreen(
     onOpenInBrowser: () -> Unit,
     onRejectUpdate: () -> Unit,
     onAcceptUpdate: () -> Unit,
+    onMuteToday: (() -> Unit)? = null,
 ) {
     AlertDialog(
         onDismissRequest = onRejectUpdate,
@@ -78,6 +79,11 @@ fun NewUpdateScreen(
             }
         },
         dismissButton = {
+            if (onMuteToday != null) {
+                TextButton(onClick = onMuteToday) {
+                    Text(text = stringResource(MR.strings.update_check_not_today))
+                }
+            }
             TextButton(onClick = onRejectUpdate) {
                 Text(text = stringResource(MR.strings.action_not_now))
             }
@@ -102,6 +108,7 @@ private fun NewUpdateScreenPreview() {
             onOpenInBrowser = {},
             onRejectUpdate = {},
             onAcceptUpdate = {},
+            onMuteToday = {},
         )
     }
 }

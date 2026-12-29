@@ -608,6 +608,7 @@
     <string name="error_saving_picture">Erro ao salvar a imagem</string>
     <string name="empty_backup_error">Nenhuma entrada na biblioteca para fazer backup</string>
     <string name="update_check_open">Abrir no GitHub</string>
+    <string name="update_check_not_today">Não mostrar mais hoje</string>
     <string name="pref_clear_webview_data">Limpar os dados da WebView</string>
     <string name="webview_data_deleted">Dados da WebView limpos</string>
     <string name="action_close">Fechar</string>
@@ -1015,16 +1016,24 @@
     <string name="acervo_invalid_code">Código inválido ou desconectado. Crie outro no seu perfil do Acervo.</string>
     <string name="acervo_export">Enviar mangás ao Acervo</string>
     <string name="acervo_export_summary">Escolha quais mangás vão para a sua estante, com o capítulo em que você parou</string>
-    <string name="acervo_export_info">Escolha o que vai para a sua estante, com capítulo, status e datas. O que já está lá é mantido. Mangás sem correspondência certa ficam de fora e aparecem em uma lista no fim.</string>
+    <string name="acervo_export_info">Escolha o que vai para a sua estante, com capítulo, status e datas. O que já está lá é mantido. Se uma obra não for encontrada, você aponta qual é no fim.</string>
     <string name="acervo_export_start">Enviar (%1$d)</string>
     <string name="acervo_export_running">Enviando mangás ao Acervo</string>
-    <string name="acervo_export_progress">Enviando %1$d de %2$d. Toque para parar.</string>
+    <string name="acervo_export_progress">Enviando %1$d de %2$d</string>
     <string name="acervo_export_done">Mangás enviados ao Acervo</string>
     <string name="acervo_export_stopped">O envio ao Acervo parou</string>
     <string name="acervo_export_result">Enviados: %1$d. De fora: %2$d.</string>
     <string name="acervo_export_show_left_out">Ver os de fora</string>
-    <string name="acervo_export_no_match">sem correspondência certa. Conecte no rastreamento do mangá.</string>
-    <string name="acervo_export_no_answer">o serviço não respondeu. Tente mais tarde.</string>
+    <string name="acervo_export_no_match">Sem correspondência certa</string>
+    <string name="acervo_export_no_answer">O serviço não respondeu</string>
     <string name="acervo_export_nothing_pending">Todos os mangás da biblioteca já estão conectados ao Acervo</string>
     <string name="acervo_export_read_count">%1$d de %2$d capítulos lidos</string>
+    <string name="acervo_export_running_hint">Você pode sair desta tela. O resultado fica aqui e também chega como notificação.</string>
+    <string name="acervo_export_none_sent">Nada foi enviado ao Acervo</string>
+    <string name="acervo_export_unknown_info">Para os que ficaram de fora, escolha a obra na busca ou envie só o título e o autor: eles vão para a estante sem capa e sem sinopse.</string>
+    <string name="acervo_export_pick">Escolher a obra</string>
+    <string name="acervo_export_title_only">Enviar só o título</string>
+    <string name="acervo_export_all_title_only">Enviar todos só com o título (%1$d)</string>
+    <string name="acervo_export_retry">Tentar de novo (%1$d)</string>
+    <string name="acervo_export_finish">Concluir</string>
 </resources>

@@ -4,30 +4,26 @@ import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.release.model.Release
 import tachiyomi.domain.release.service.ReleaseService
-import java.time.Instant
-import java.time.temporal.ChronoUnit
+import java.time.LocalDate
 
 class GetApplicationRelease(
     private val service: ReleaseService,
     private val preferenceStore: PreferenceStore,
 ) {
 
-    private val lastChecked: Preference<Long> by lazy {
-        preferenceStore.getLong(Preference.appStateKey("last_app_check"), 0)
+    private val mutedDay: Preference<Long> by lazy {
+        preferenceStore.getLong(Preference.appStateKey("app_update_muted_day"), 0)
     }
 
-    suspend fun await(arguments: Arguments): Result {
-        val now = Instant.now()
+    /** Automatic checks stay quiet until tomorrow. */
+    fun muteToday() = mutedDay.set(LocalDate.now().toEpochDay())
 
-        // Limit automatic checks to once a day. Manual checks can bypass this interval.
-        val nextCheckTime = Instant.ofEpochMilli(lastChecked.get()).plus(1, ChronoUnit.DAYS)
-        if (!arguments.forceCheck && now.isBefore(nextCheckTime)) {
+    suspend fun await(arguments: Arguments): Result {
+        if (!arguments.forceCheck && mutedDay.get() == LocalDate.now().toEpochDay()) {
             return Result.NoNewUpdate
         }
 
         val release = service.latest(arguments) ?: return Result.NoNewUpdate
-
-        lastChecked.set(now.toEpochMilli())
 
         // Check if latest version is different from current version
         val isNewVersion = isNewVersion(
@@ -62,13 +58,11 @@ class GetApplicationRelease(
             val newSemVer = newVersion.split(".").map { it.toInt() }
             val oldSemVer = oldVersion.split(".").map { it.toInt() }
 
-            oldSemVer.mapIndexed { index, i ->
-                if (newSemVer[index] > i) {
-                    return true
-                }
-            }
-
-            false
+            // The first part that differs decides: 0.22.0 is newer than 0.21.31, and 0.21.31 is not newer than 0.22.0
+            (0 until maxOf(newSemVer.size, oldSemVer.size))
+                .map { newSemVer.getOrElse(it) { 0 } - oldSemVer.getOrElse(it) { 0 } }
+                .firstOrNull { it != 0 }
+                .let { it != null && it > 0 }
         }
     }
 

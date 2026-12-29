@@ -90,6 +90,8 @@ class Acervo(id: Long) : BaseTracker(id, "Acervo") {
 
     override suspend fun search(query: String): List<TrackSearch> = api.search(query)
 
+    suspend fun findExact(title: String): Long? = api.findExact(title)
+
     override suspend fun refresh(track: Track): Track {
         track.copyFrom(api.getManga(track) ?: throw Exception("Could not find manga"))
         return track
@@ -99,11 +101,11 @@ class Acervo(id: Long) : BaseTracker(id, "Acervo") {
      * Puts [track] on the shelf with what was read in the app. What the shelf already has is kept:
      * the chapter only moves forward, and score, dates and pauses stay as they are.
      */
-    suspend fun export(track: Track, reading: LocalReading?): Track {
+    suspend fun export(track: Track, reading: LocalReading?, author: String? = null): Track {
         api.getManga(track)?.let(track::copyFrom) ?: run { track.status = PLAN_TO_READ }
         track.addLocalReading(reading)
         val sentStatus = track.status
-        track.copyFrom(api.saveManga(track))
+        track.copyFrom(api.saveManga(track, author))
         // A new manga only gets its chapter count now, so only now it can turn out to be finished.
         track.addLocalReading(reading)
         if (track.status != sentStatus) track.copyFrom(api.saveManga(track))
