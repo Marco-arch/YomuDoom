@@ -222,7 +222,9 @@ class AcervoExportJob(private val context: Context, workerParams: WorkerParamete
         val retried = leftOut.map { it.mangaId }.toSet()
         val stillPending = before?.leftOut.orEmpty().filter { it.mangaId !in retried }
             .takeIf { it.isNotEmpty() }
-            ?.let { list -> pendingManga().map { it.id }.toSet().let { pending -> list.filter { it.mangaId in pending } } }
+            ?.let { list ->
+                pendingManga().map { it.id }.toSet().let { pending -> list.filter { it.mangaId in pending } }
+            }
         saveReport(context, Report((before?.sent ?: 0) + sent, stillPending.orEmpty() + leftOut, reason))
         withUIContext {
             context.toast(
